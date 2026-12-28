@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { MapPin, ShieldCheck, Star } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { PublicHeader } from "@/components/AppShell";
+import { PublicFooter } from "@/components/PublicFooter";
 import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
 import {
   Badge,
@@ -334,11 +335,14 @@ function ProfessionalDetailContent() {
 
 export default function ProfessionalDetailPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
       <PublicHeader />
-      <Suspense fallback={<LoadingState label="Loading professional profile..." />}>
-        <ProfessionalDetailContent />
-      </Suspense>
+      <div className="flex-1">
+        <Suspense fallback={<LoadingState label="Loading professional profile..." />}>
+          <ProfessionalDetailContent />
+        </Suspense>
+      </div>
+      <PublicFooter />
     </div>
   );
 }

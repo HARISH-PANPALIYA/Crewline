@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -41,8 +41,11 @@ function ResetForm() {
   }
 
   return (
-    <main className="mx-auto max-w-md px-6 py-16">
-      <h1 className="mb-6 text-center font-editorial text-3xl">Choose new password</h1>
+    <AuthSplitShell
+      eyebrow="Account Security"
+      title="Choose new password"
+      subtitle="Use at least 10 characters with uppercase, lowercase, and a number."
+    >
       <Panel>
         {done ? (
           <div className="space-y-4 text-center text-xs text-[var(--ink-secondary)]">
@@ -75,17 +78,14 @@ function ResetForm() {
           </form>
         )}
       </Panel>
-    </main>
+    </AuthSplitShell>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <Suspense fallback={null}>
-        <ResetForm />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <ResetForm />
+    </Suspense>
   );
 }

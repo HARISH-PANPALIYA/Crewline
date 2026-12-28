@@ -9,6 +9,7 @@ import {
   ErrorBanner,
   inputClass,
   LoadingState,
+  PageHeader,
   Panel,
   statusTone,
 } from "@/design-system/components";
@@ -95,30 +96,29 @@ export default function AdminVerificationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-editorial text-3xl">Worker Verification Queue</h1>
-          <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            Privately review uploaded IDs, trade licenses, and certifications before granting Verified status.
-          </p>
-        </div>
-        <div className="inline-flex rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-0.5 text-xs">
-          {tabs.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => setFilter(t.value)}
-              className={`rounded-[3px] px-3 py-1 font-medium cursor-pointer ${
-                filter === t.value
-                  ? "bg-[var(--accent)] text-white"
-                  : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Administration"
+        title="Worker Verification Queue"
+        description="Privately review uploaded IDs, trade licenses, and certifications before granting Verified status."
+        actions={
+          <div className="inline-flex rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            {tabs.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                onClick={() => setFilter(t.value)}
+                className={`rounded-[4px] px-3 py-1 font-medium cursor-pointer transition-colors ${
+                  filter === t.value
+                    ? "bg-[var(--accent)] text-white"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {error && <ErrorBanner message={error} onRetry={() => load(filter)} />}
       <Panel>

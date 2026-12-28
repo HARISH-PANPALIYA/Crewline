@@ -66,7 +66,7 @@ export default function AdminDisputesPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-editorial text-3xl">Disputes & Review Moderation</h1>
+      <div className="border-b border-[var(--border-default)] pb-4"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--teal)]">Administration</p><h1 className="mt-1 font-editorial text-3xl">Disputes &amp; Review Moderation</h1></div>
       {error && <ErrorBanner message={error} onRetry={load} />}
 
       <Panel title={`Disputes (${disputes.length})`}>

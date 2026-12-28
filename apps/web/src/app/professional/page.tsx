@@ -7,12 +7,15 @@ import { LiveRouteMap } from "@/components/LiveRouteMap";
 import { WorkerActiveToggle } from "@/components/WorkerActiveToggle";
 import {
   Badge,
+  BookingLifecycle,
   Button,
   EmptyState,
   ErrorBanner,
   LoadingState,
   NoticeBanner,
+  PageHeader,
   Panel,
+  StatTile,
   statusTone,
 } from "@/design-system/components";
 import { apiFetch, formatDateTime, formatMoneyMinor } from "@/lib/api";
@@ -99,44 +102,61 @@ export default function ProfessionalDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-editorial text-3xl">{profile?.display_name}</h1>
+      <PageHeader
+        eyebrow="Professional Console"
+        title={
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <span>{profile?.display_name}</span>
             {profile && (
               <Badge tone={statusTone(profile.verification_status)}>
                 {profile.verification_status}
               </Badge>
             )}
-          </div>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            {profile?.completed_booking_count ?? 0} completed jobs ·{" "}
-            {profile && profile.review_count > 0
-              ? `${profile.average_rating.toFixed(1)} rating (${profile.review_count})`
-              : "No reviews yet"}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {profile && (
-            <WorkerActiveToggle
-              isActive={profile.is_accepting_bookings}
-              onChanged={(updated) => {
-                setProfile(updated);
-                setMsg(
-                  updated.is_accepting_bookings
-                    ? "You are now Active. Customers can find you and send job requests."
-                    : "You are now Inactive. You are hidden from customer search and will not receive new job requests."
-                );
-              }}
-              onError={(text) => setError(text)}
-            />
-          )}
-          <Link href="/professional/profile">
-            <Button variant="secondary" size="sm">
-              Edit profile
-            </Button>
-          </Link>
-        </div>
+          </span>
+        }
+        description={
+          profile
+            ? `${profile.completed_booking_count} completed jobs · ${
+                profile.review_count > 0
+                  ? `${profile.average_rating.toFixed(1)} rating (${profile.review_count} reviews)`
+                  : "No reviews yet"
+              }`
+            : undefined
+        }
+        actions={
+          <>
+            {profile && (
+              <WorkerActiveToggle
+                isActive={profile.is_accepting_bookings}
+                onChanged={(updated) => {
+                  setProfile(updated);
+                  setMsg(
+                    updated.is_accepting_bookings
+                      ? "You are now Active. Customers can find you and send job requests."
+                      : "You are now Inactive. You are hidden from customer search and will not receive new job requests."
+                  );
+                }}
+                onError={(text) => setError(text)}
+              />
+            )}
+            <Link href="/professional/profile">
+              <Button variant="secondary" size="sm">
+                Edit profile
+              </Button>
+            </Link>
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatTile
+          label="Incoming Requests"
+          value={profile?.is_accepting_bookings ? offers.length : 0}
+          tone="earth"
+          hint={profile?.is_accepting_bookings ? "Awaiting your response" : "Paused while Inactive"}
+        />
+        <StatTile label="Active Jobs" value={active.length} tone="teal" hint="Accepted or in progress" />
+        <StatTile label="Completed Jobs" value={completed.length} tone="accent" hint="Finished bookings" />
       </div>
 
       {profile && profile.verification_status !== "VERIFIED" && (
@@ -239,6 +259,9 @@ export default function ProfessionalDashboardPage() {
                       {b.address_line1}, {b.city} · Estimate:{" "}
                       {formatMoneyMinor(b.quoted_amount_minor, b.currency_code)}
                     </p>
+                    <div className="mt-2">
+                      <BookingLifecycle status={b.status} />
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button

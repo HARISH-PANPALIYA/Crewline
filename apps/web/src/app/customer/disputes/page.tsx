@@ -37,7 +37,7 @@ export default function CustomerDisputesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-editorial text-3xl">My Disputes</h1>
+        <div className="border-b border-[var(--border-default)] pb-4"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--earth)]">Customer Workspace</p><h1 className="mt-1 font-editorial text-3xl">My Disputes</h1></div>
         <p className="mt-1 text-sm text-[var(--ink-muted)]">
           Track disputes escalated from your bookings and view administrator decisions.
         </p>

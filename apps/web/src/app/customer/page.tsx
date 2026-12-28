@@ -11,7 +11,9 @@ import {
   Field,
   inputClass,
   LoadingState,
+  PageHeader,
   Panel,
+  StatTile,
   statusTone,
 } from "@/design-system/components";
 import { apiFetch, formatDateTime } from "@/lib/api";
@@ -91,23 +93,30 @@ export default function CustomerOverviewPage() {
     }
   }
 
+  const activeCount = bookings.filter((b) => ["ACCEPTED", "IN_PROGRESS"].includes(b.status)).length;
+  const pendingCount = bookings.filter((b) => ["REQUESTED", "MATCHING", "OFFERED"].includes(b.status)).length;
+  const completedCount = bookings.filter((b) => b.status === "COMPLETED").length;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">
-            Welcome back, {user?.full_name.split(" ")[0]}
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Submit a new service request or track your active bookings.
-          </p>
+      <PageHeader
+        eyebrow="Customer Workspace"
+        title={`Welcome back, ${user?.full_name.split(" ")[0] || "there"}`}
+        description="Submit a new service request or track active jobs and routes."
+        actions={
+          <Link href="/discover">
+            <Button size="sm">Search professionals</Button>
+          </Link>
+        }
+      />
+
+      {!loading && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatTile label="Active Bookings" value={activeCount} tone="teal" hint="Accepted or in progress" />
+          <StatTile label="Awaiting Worker" value={pendingCount} tone="earth" hint="Requested or offered" />
+          <StatTile label="Completed" value={completedCount} tone="accent" hint="In recent bookings" />
         </div>
-        <Link href="/discover">
-          <Button variant="secondary" size="sm">
-            Search professionals
-          </Button>
-        </Link>
-      </div>
+      )}
 
       {error && <ErrorBanner message={error} onRetry={load} />}
       {notice && (

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { OAuthButtons } from "@/components/OAuthButtons";
 import { BRAND } from "@/config/brand";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
@@ -107,18 +107,16 @@ function RegisterForm() {
   }
 
   return (
-    <main className={`mx-auto px-6 py-12 ${role === "professional" ? "max-w-2xl" : "max-w-md"}`}>
-      <div className="mb-8 text-center">
-        <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">
-          Create your {BRAND.name} account
-        </h1>
-        <p className="mt-2 text-xs text-[var(--ink-muted)]">
-          {isSupabaseConfigured
-            ? "Sign up with Google, or with email and password."
-            : "Email verification is required before signing in."}
-        </p>
-      </div>
-
+    <AuthSplitShell
+      wide={role === "professional"}
+      eyebrow={role === "professional" ? "Professional Onboarding" : "Customer Registration"}
+      title={`Create your ${BRAND.name} account`}
+      subtitle={
+        isSupabaseConfigured
+          ? "Sign up with Google, or with email and password."
+          : "Email verification is required before signing in."
+      }
+    >
       <Panel>
         {done ? (
           <div className="text-center space-y-4 py-4">
@@ -305,17 +303,14 @@ function RegisterForm() {
           </Link>
         </p>
       </Panel>
-    </main>
+    </AuthSplitShell>
   );
 }
 
 export default function RegisterPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <Suspense fallback={null}>
-        <RegisterForm />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <RegisterForm />
+    </Suspense>
   );
 }

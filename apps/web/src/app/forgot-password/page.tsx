@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -42,39 +42,44 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <main className="mx-auto max-w-md px-6 py-16">
-        <h1 className="mb-6 text-center font-editorial text-3xl">Reset password</h1>
-        <Panel>
-          {message ? (
-            <div className="space-y-4 text-xs text-[var(--ink-secondary)]">
-              <p>{message}</p>
-              <Link href="/login">
-                <Button variant="secondary" className="w-full">
-                  Back to Sign in
-                </Button>
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={onSubmit} className="space-y-4">
-              {error && <ErrorBanner message={error} />}
-              <Field label="Account email">
-                <input
-                  type="email"
-                  required
-                  className={inputClass}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </Field>
-              <Button type="submit" loading={busy} className="w-full">
-                Send reset link
+    <AuthSplitShell
+      eyebrow="Account Recovery"
+      title="Reset password"
+      subtitle="Enter your registered email address and we will send a recovery link if an account exists."
+    >
+      <Panel>
+        {message ? (
+          <div className="space-y-4 text-xs text-[var(--ink-secondary)]">
+            <p>{message}</p>
+            <Link href="/login">
+              <Button variant="secondary" className="w-full">
+                Back to Sign in
               </Button>
-            </form>
-          )}
-        </Panel>
-      </main>
-    </div>
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={onSubmit} className="space-y-4">
+            {error && <ErrorBanner message={error} />}
+            <Field label="Account email">
+              <input
+                type="email"
+                required
+                className={inputClass}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </Field>
+            <Button type="submit" loading={busy} className="w-full">
+              Send reset link
+            </Button>
+            <p className="text-center text-xs text-[var(--ink-muted)] pt-1">
+              <Link href="/login" className="text-[var(--accent)] hover:underline">
+                Return to Sign in
+              </Link>
+            </p>
+          </form>
+        )}
+      </Panel>
+    </AuthSplitShell>
   );
 }

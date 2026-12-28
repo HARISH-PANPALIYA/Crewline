@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { PENDING_ONBOARDING_KEY, type PendingOnboarding } from "@/components/OAuthButtons";
 import { Button, ErrorBanner, LoadingState, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
@@ -76,30 +76,31 @@ export default function AuthCallbackPage() {
   }, [refreshUser, router]);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <main className="mx-auto max-w-md px-6 py-20">
-        <Panel>
-          {status === "loading" && <LoadingState label={message} />}
-          {status === "ok" && (
-            <div className="text-center space-y-4 py-4">
-              <CheckCircle2 className="h-9 w-9 text-[var(--accent)] mx-auto" />
-              <h1 className="font-editorial text-2xl">Signed in</h1>
-              <p className="text-xs text-[var(--ink-secondary)]">Redirecting to your workspace...</p>
-            </div>
-          )}
-          {status === "error" && (
-            <div className="space-y-4">
-              <ErrorBanner message={message} />
-              <Link href="/login">
-                <Button variant="secondary" className="w-full">
-                  Return to Sign in
-                </Button>
-              </Link>
-            </div>
-          )}
-        </Panel>
-      </main>
-    </div>
+    <AuthSplitShell
+      eyebrow="Single Sign-On"
+      title={status === "ok" ? "Signed in" : status === "error" ? "Sign-in interrupted" : "Completing sign-in"}
+      subtitle="Redirecting you safely to your Crewline workspace."
+    >
+      <Panel>
+        {status === "loading" && <LoadingState label={message} />}
+        {status === "ok" && (
+          <div className="text-center space-y-4 py-4">
+            <CheckCircle2 className="h-9 w-9 text-[var(--accent)] mx-auto" />
+            <h2 className="font-editorial text-2xl">Signed in</h2>
+            <p className="text-xs text-[var(--ink-secondary)]">Redirecting to your workspace...</p>
+          </div>
+        )}
+        {status === "error" && (
+          <div className="space-y-4">
+            <ErrorBanner message={message} />
+            <Link href="/login">
+              <Button variant="secondary" className="w-full">
+                Return to Sign in
+              </Button>
+            </Link>
+          </div>
+        )}
+      </Panel>
+    </AuthSplitShell>
   );
 }

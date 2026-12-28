@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { OAuthButtons } from "@/components/OAuthButtons";
 import { BRAND } from "@/config/brand";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
@@ -83,15 +83,11 @@ function LoginForm() {
   }
 
   return (
-    <main className="mx-auto max-w-md px-6 py-16">
-      <div className="mb-8 text-center">
-        <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">
-          Sign in to {BRAND.name}
-        </h1>
-        <p className="mt-2 text-xs text-[var(--ink-muted)]">
-          Access your customer, professional, or administrator workspace.
-        </p>
-      </div>
+    <AuthSplitShell
+      eyebrow="Welcome back"
+      title={`Sign in to ${BRAND.name}`}
+      subtitle="Access your customer, professional, or administration workspace."
+    >
       <Panel>
         <div className="mb-4">
           <OAuthButtons onError={setError} />
@@ -153,17 +149,14 @@ function LoginForm() {
           </Link>
         </p>
       </Panel>
-    </main>
+    </AuthSplitShell>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <Suspense fallback={null}>
-        <LoginForm />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
   );
 }

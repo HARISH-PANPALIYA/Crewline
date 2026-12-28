@@ -5,12 +5,14 @@ import { Navigation } from "lucide-react";
 import { LiveRouteMap } from "@/components/LiveRouteMap";
 import {
   Badge,
+  BookingLifecycle,
   Button,
   EmptyState,
   ErrorBanner,
   Field,
   inputClass,
   LoadingState,
+  PageHeader,
   Panel,
   statusTone,
 } from "@/design-system/components";
@@ -119,12 +121,11 @@ export default function CustomerBookingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">My Bookings</h1>
-        <p className="mt-1 text-sm text-[var(--ink-muted)]">
-          Complete history, status transitions, reviews, and dispute controls.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Customer Workspace"
+        title="My Bookings"
+        description="Track live booking progress, open the highlighted route map once accepted, leave verified reviews, or manage disputes."
+      />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
       {msg && (
@@ -150,6 +151,7 @@ export default function CustomerBookingsPage() {
               actions={<Badge tone={statusTone(b.status)}>{b.status}</Badge>}
             >
               <div className="space-y-4">
+                <BookingLifecycle status={b.status} />
                 <div className="flex flex-wrap gap-6 text-xs text-[var(--ink-secondary)]">
                   <span>
                     <strong>Assigned:</strong> {b.professional_name || "Awaiting acceptance"}

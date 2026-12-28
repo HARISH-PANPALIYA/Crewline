@@ -4,6 +4,7 @@ import Link from "next/link";
 import { MapPin, Search, ShieldCheck, Star } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PublicHeader } from "@/components/AppShell";
+import { PublicFooter } from "@/components/PublicFooter";
 import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
 import {
   Badge,
@@ -176,16 +177,19 @@ export default function DiscoverPage() {
   }, [location]);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
       <PublicHeader />
-      <main className="mx-auto max-w-7xl px-6 py-10 space-y-6">
-        <div>
-          <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">
+      <main className="flex-1 mx-auto w-full max-w-7xl px-5 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="border-b border-[var(--border-default)] pb-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+            Discovery &amp; Matching
+          </p>
+          <h1 className="mt-1 font-editorial text-3xl sm:text-4xl text-[var(--ink-primary)]">
             Find Skilled Workers Near You
           </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
+          <p className="mt-1.5 max-w-2xl text-sm text-[var(--ink-muted)]">
             Pick a broad domain (like Electrical or AC &amp; HVAC), choose a specific task or
-            describe your issue in your own words, and match with nearby workers in ₹ (INR).
+            describe your issue in your own words, and match with nearby Active workers in ₹ (INR).
           </p>
         </div>
 
@@ -504,6 +508,7 @@ export default function DiscoverPage() {
           </div>
         )}
       </main>
+      <PublicFooter />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
-import { PublicHeader } from "@/components/AppShell";
+import { AuthSplitShell } from "@/components/AuthSplitShell";
 import { Button, ErrorBanner, LoadingState, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
 
@@ -33,7 +33,11 @@ function VerifyContent() {
   }, [token]);
 
   return (
-    <main className="mx-auto max-w-md px-6 py-20">
+    <AuthSplitShell
+      eyebrow="Email Verification"
+      title="Confirming your account"
+      subtitle="We are verifying the link sent to your email address."
+    >
       <Panel>
         {state === "loading" && <LoadingState label="Verifying your email..." />}
         {state === "ok" && (
@@ -59,17 +63,14 @@ function VerifyContent() {
           </div>
         )}
       </Panel>
-    </main>
+    </AuthSplitShell>
   );
 }
 
 export default function VerifyEmailPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)]">
-      <PublicHeader />
-      <Suspense fallback={null}>
-        <VerifyContent />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <VerifyContent />
+    </Suspense>
   );
 }

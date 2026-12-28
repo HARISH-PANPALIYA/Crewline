@@ -23,6 +23,7 @@ import {
   ErrorBanner,
   inputClass,
   LoadingState,
+  PageHeader,
   Panel,
   statusTone,
 } from "@/design-system/components";
@@ -182,64 +183,58 @@ export default function AdminOverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header + Controls */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="font-editorial text-3xl text-[var(--ink-primary)]">
-            Admin Operations & Analytics
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Live database metrics across workers, document verifications, earnings, and cancellations.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-0.5 text-xs">
-            {windowOptions.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setDays(opt.value)}
-                className={`rounded-[3px] px-2.5 py-1 font-medium cursor-pointer ${
-                  days === opt.value
-                    ? "bg-[var(--accent)] text-white"
-                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={exporting === "workers"}
-            onClick={() => exportCsv("workers")}
-          >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            Workers CSV
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={exporting === "categories"}
-            onClick={() => exportCsv("categories")}
-          >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            Categories CSV
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={exporting === "bookings"}
-            onClick={() => exportCsv("bookings")}
-          >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            Orders CSV
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Operations Console"
+        title="Admin Operations & Analytics"
+        description="Live database metrics across workers, document verifications, earnings (₹ INR), and cancellations."
+        actions={
+          <>
+            <div className="inline-flex rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-0.5 text-xs">
+              {windowOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setDays(opt.value)}
+                  className={`rounded-[4px] px-2.5 py-1 font-medium cursor-pointer transition-colors ${
+                    days === opt.value
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={exporting === "workers"}
+              onClick={() => exportCsv("workers")}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Workers CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={exporting === "categories"}
+              onClick={() => exportCsv("categories")}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Categories CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={exporting === "bookings"}
+              onClick={() => exportCsv("bookings")}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Orders CSV
+            </Button>
+          </>
+        }
+      />
 
       {error && <ErrorBanner message={error} onRetry={() => load(days)} />}
       {feedback && (

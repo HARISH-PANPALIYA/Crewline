@@ -276,3 +276,183 @@ export function NoticeBanner({
     </div>
   );
 }
+
+/* ─── Editorial Page Header ───────────────────────────────────────────────── */
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  actions,
+}: {
+  eyebrow?: string;
+  title: React.ReactNode;
+  description?: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <header className="flex flex-col gap-4 border-b border-[var(--border-default)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        {eyebrow && (
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)]">
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="mt-1 font-editorial text-3xl sm:text-[34px] leading-tight text-[var(--ink-primary)]">
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-1.5 max-w-2xl text-sm text-[var(--ink-muted)] leading-relaxed">
+            {description}
+          </p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+    </header>
+  );
+}
+
+/* ─── Stat Tile ───────────────────────────────────────────────────────────── */
+export function StatTile({
+  label,
+  value,
+  hint,
+  tone = "default",
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  tone?: "default" | "accent" | "earth" | "teal";
+}) {
+  const wraps = {
+    default: "border-[var(--border-default)] bg-[var(--bg-surface)]",
+    accent: "border-[var(--accent-border)] bg-[var(--accent-soft)]/70",
+    earth: "border-[var(--earth-border)] bg-[var(--earth-soft)]/70",
+    teal: "border-[var(--teal-border)] bg-[var(--teal-soft)]/70",
+  };
+  return (
+    <div className={`card-interactive rounded-[8px] border p-5 ${wraps[tone]}`}>
+      <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+        {label}
+      </div>
+      <div className="mt-2 font-mono text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--ink-primary)]">
+        {value}
+      </div>
+      {hint && <p className="mt-1 text-[11px] text-[var(--ink-muted)]">{hint}</p>}
+    </div>
+  );
+}
+
+/* ─── Loading Skeleton ────────────────────────────────────────────────────── */
+export function Skeleton({ className = "h-24 w-full" }: { className?: string }) {
+  return (
+    <div
+      className={`animate-pulse rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-subtle)] ${className}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+/* ─── Accessible Confirm Dialog ───────────────────────────────────────────── */
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
+  danger = false,
+  loading = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  loading?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-dialog-title"
+    >
+      <div className="w-full max-w-md rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-xl animate-fade-up">
+        <h2
+          id="confirm-dialog-title"
+          className="font-editorial text-2xl text-[var(--ink-primary)]"
+        >
+          {title}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">{description}</p>
+        <div className="mt-6 flex items-center justify-end gap-2.5">
+          <Button variant="secondary" size="sm" onClick={onCancel} disabled={loading}>
+            {cancelLabel}
+          </Button>
+          <Button
+            variant={danger ? "danger" : "primary"}
+            size="sm"
+            loading={loading}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Booking Lifecycle Visual Stepper ────────────────────────────────────── */
+const LIFECYCLE_STEPS = ["REQUESTED", "OFFERED", "ACCEPTED", "IN_PROGRESS", "COMPLETED"] as const;
+
+export function BookingLifecycle({ status }: { status: string }) {
+  const upper = status.toUpperCase();
+  const isTerminalAlt = ["CANCELLED", "REJECTED", "EXPIRED", "DISPUTED"].includes(upper);
+  const currentIdx = LIFECYCLE_STEPS.indexOf(upper as (typeof LIFECYCLE_STEPS)[number]);
+  const effectiveIdx = upper === "MATCHING" ? 0 : currentIdx;
+
+  if (isTerminalAlt) {
+    return (
+      <div className="flex items-center gap-2 rounded-[6px] border border-[var(--danger-border)] bg-[var(--danger-soft)]/70 px-3 py-2 text-xs text-[var(--danger)]">
+        <span className="h-2 w-2 rounded-full bg-[var(--danger)]" />
+        <span className="font-semibold uppercase tracking-wider">{upper.replace(/_/g, " ")}</span>
+      </div>
+    );
+  }
+
+  return (
+    <ol className="flex flex-wrap items-center gap-1.5" aria-label="Booking progress">
+      {LIFECYCLE_STEPS.map((step, idx) => {
+        const done = effectiveIdx >= idx;
+        const active = effectiveIdx === idx;
+        return (
+          <li key={step} className="flex items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                active
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                  : done
+                  ? "border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--success)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--ink-muted)]"
+              }`}
+            >
+              {step.replace(/_/g, " ")}
+            </span>
+            {idx < LIFECYCLE_STEPS.length - 1 && (
+              <span
+                className={`h-px w-3 ${done && effectiveIdx > idx ? "bg-[#2f6b47]" : "bg-[var(--border-strong)]"}`}
+                aria-hidden="true"
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
