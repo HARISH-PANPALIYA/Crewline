@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://localhost:6379/1"
     celery_result_backend: str = "redis://localhost:6379/2"
 
+    # Auth provider: "local" (built-in JWT/cookies, default for tests) or "supabase" (JWKS ES256)
+    auth_provider: Literal["local", "supabase"] = "local"
+    supabase_url: str | None = None
+    supabase_publishable_key: str | None = None
+    supabase_secret_key: str | None = None
+
     # Security & tokens
     jwt_secret_key: str = Field(min_length=32)
     jwt_algorithm: str = "HS256"
@@ -78,7 +84,7 @@ class Settings(BaseSettings):
     # Payments (disabled by default until real provider credentials & rules exist)
     payments_enabled: bool = False
     payment_provider: Literal["none", "stripe", "razorpay"] = "none"
-    payment_currency: str = "USD"
+    payment_currency: str = "INR"
     payment_platform_fee_bps: int = 0
 
     # Observability

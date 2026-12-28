@@ -29,6 +29,7 @@ from apps.api.src.modules.bookings.policies import (
 )
 from apps.api.src.modules.catalog.models import Service
 from apps.api.src.modules.identity.dependencies import CurrentUser
+from apps.api.src.modules.identity.models import User
 from apps.api.src.modules.locations.routes import point_wkt
 from apps.api.src.modules.matching.service import search_matching_professionals
 from apps.api.src.modules.notifications.service import (
@@ -122,6 +123,9 @@ def serialize_booking(db: Session, booking: Booking) -> dict[str, Any]:
     )
 
     svc = db.execute(select(Service).where(Service.id == booking.service_id)).scalar_one_or_none()
+    customer_name = db.execute(
+        select(User.full_name).where(User.id == booking.customer_id)
+    ).scalar_one_or_none()
     pro_name = None
     if booking.professional_id is not None:
         pro_name = db.execute(
@@ -162,6 +166,7 @@ def serialize_booking(db: Session, booking: Booking) -> dict[str, Any]:
         "id": str(booking.id),
         "reference_code": booking.reference_code,
         "customer_id": str(booking.customer_id),
+        "customer_name": customer_name,
         "professional_id": str(booking.professional_id) if booking.professional_id else None,
         "professional_name": pro_name,
         "service_id": str(booking.service_id),
@@ -302,6 +307,11 @@ def create_booking(
         ).scalar_one_or_none()
         if pro is None or pro.verification_status == "SUSPENDED":
             raise NotFoundError("Selected professional not found.")
+        if not pro.is_accepting_bookings:
+            raise ConflictError(
+                "This worker is currently inactive and not accepting new job requests.",
+                code="professional_inactive",
+            )
         if pro.user_id == customer.id:
             raise ValidationAppError("You cannot book yourself.")
         pro_svc = db.execute(

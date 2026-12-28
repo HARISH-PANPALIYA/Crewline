@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
 import {
   Badge,
   Button,
@@ -28,8 +29,8 @@ export default function CustomerOverviewPage() {
   const [serviceId, setServiceId] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
-  const [lat, setLat] = useState("12.9716");
-  const [lng, setLng] = useState("77.5946");
+  const [location, setLocation] = useState<SelectedLocation | null>(null);
+  const [radiusKm, setRadiusKm] = useState(15);
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -58,6 +59,10 @@ export default function CustomerOverviewPage() {
 
   async function submitAutoMatch(e: React.FormEvent) {
     e.preventDefault();
+    if (!location) {
+      setError("Please select your location using current location or the map search.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -67,12 +72,12 @@ export default function CustomerOverviewPage() {
         headers: { "Idempotency-Key": `auto-${crypto.randomUUID()}` },
         body: JSON.stringify({
           service_id: serviceId,
-          address_line1: address,
-          city,
-          lat: Number(lat),
-          lng: Number(lng),
+          address_line1: address || location.label.slice(0, 180),
+          city: city || location.city || "Local",
+          lat: location.lat,
+          lng: location.lng,
           description,
-          radius_km: 25,
+          radius_km: radiusKm,
         }),
       });
       setNotice(`Booking ${res.reference_code} created (${res.status}).`);
@@ -144,36 +149,28 @@ export default function CustomerOverviewPage() {
                   required
                 />
               </Field>
-              <div className="grid grid-cols-3 gap-3">
-                <Field label="City">
-                  <input
-                    className={inputClass}
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                  />
-                </Field>
-                <Field label="Lat">
-                  <input
-                    type="number"
-                    step="any"
-                    className={inputClass}
-                    value={lat}
-                    onChange={(e) => setLat(e.target.value)}
-                    required
-                  />
-                </Field>
-                <Field label="Lng">
-                  <input
-                    type="number"
-                    step="any"
-                    className={inputClass}
-                    value={lng}
-                    onChange={(e) => setLng(e.target.value)}
-                    required
-                  />
-                </Field>
-              </div>
+              <Field label="City">
+                <input
+                  className={inputClass}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Location & Match Radius">
+                <LocationPicker
+                  value={location}
+                  onChange={(loc) => {
+                    setLocation(loc);
+                    if (loc.city && !city) setCity(loc.city);
+                    if (!address) setAddress(loc.label.slice(0, 180));
+                  }}
+                  radiusKm={radiusKm}
+                  onRadiusChange={setRadiusKm}
+                  showRadius
+                  heightClass="h-48"
+                />
+              </Field>
               <Field label="Description">
                 <textarea
                   className={inputClass}

@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Navigation } from "lucide-react";
+import { LiveRouteMap } from "@/components/LiveRouteMap";
+import { WorkerActiveToggle } from "@/components/WorkerActiveToggle";
 import {
   Badge,
   Button,
@@ -19,6 +22,8 @@ export default function ProfessionalDashboardPage() {
   const [profile, setProfile] = useState<ProProfile | null>(null);
   const [needsProfile, setNeedsProfile] = useState(false);
   const [bookings, setBookings] = useState<BookingDetail[]>([]);
+  const [routeBookingId, setRouteBookingId] = useState<string | null>(null);
+  const [actingKey, setActingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -50,6 +55,9 @@ export default function ProfessionalDashboardPage() {
   }, []);
 
   async function act(bookingId: string, action: "accept" | "reject" | "start" | "complete" | "cancel") {
+    const key = `${bookingId}:${action}`;
+    if (actingKey) return;
+    setActingKey(key);
     setError(null);
     setMsg(null);
     try {
@@ -61,6 +69,8 @@ export default function ProfessionalDashboardPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : `Action '${action}' failed.`);
+    } finally {
+      setActingKey(null);
     }
   }
 
@@ -91,7 +101,7 @@ export default function ProfessionalDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-editorial text-3xl">{profile?.display_name}</h1>
             {profile && (
               <Badge tone={statusTone(profile.verification_status)}>
@@ -106,11 +116,27 @@ export default function ProfessionalDashboardPage() {
               : "No reviews yet"}
           </p>
         </div>
-        <Link href="/professional/profile">
-          <Button variant="secondary" size="sm">
-            Edit profile
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {profile && (
+            <WorkerActiveToggle
+              isActive={profile.is_accepting_bookings}
+              onChanged={(updated) => {
+                setProfile(updated);
+                setMsg(
+                  updated.is_accepting_bookings
+                    ? "You are now Active. Customers can find you and send job requests."
+                    : "You are now Inactive. You are hidden from customer search and will not receive new job requests."
+                );
+              }}
+              onError={(text) => setError(text)}
+            />
+          )}
+          <Link href="/professional/profile">
+            <Button variant="secondary" size="sm">
+              Edit profile
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {profile && profile.verification_status !== "VERIFIED" && (
@@ -131,8 +157,13 @@ export default function ProfessionalDashboardPage() {
         </div>
       )}
 
-      <Panel title={`Incoming Requests (${offers.length})`}>
-        {offers.length === 0 ? (
+      <Panel title={`Incoming Requests (${profile?.is_accepting_bookings ? offers.length : 0})`}>
+        {profile && !profile.is_accepting_bookings ? (
+          <EmptyState
+            title="You are currently Inactive"
+            description="Switch your status toggle above to Active to appear in customer searches and view incoming job requests."
+          />
+        ) : offers.length === 0 ? (
           <EmptyState
             title="No incoming job offers"
             description="When customers submit requests matching your services and coverage area, they will appear here."
@@ -152,6 +183,7 @@ export default function ProfessionalDashboardPage() {
                     <span className="text-sm font-semibold">{b.service_name}</span>
                   </div>
                   <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                    {b.customer_name ? <strong>{b.customer_name}</strong> : "Customer"} ·{" "}
                     {b.address_line1}, {b.city} · {formatDateTime(b.scheduled_start)}
                   </p>
                   {b.description && (
@@ -159,10 +191,21 @@ export default function ProfessionalDashboardPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" onClick={() => act(b.id, "accept")}>
+                  <Button
+                    size="sm"
+                    loading={actingKey === `${b.id}:accept`}
+                    disabled={Boolean(actingKey)}
+                    onClick={() => act(b.id, "accept")}
+                  >
                     Accept
                   </Button>
-                  <Button variant="secondary" size="sm" onClick={() => act(b.id, "reject")}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={actingKey === `${b.id}:reject`}
+                    disabled={Boolean(actingKey)}
+                    onClick={() => act(b.id, "reject")}
+                  >
                     Decline
                   </Button>
                 </div>
@@ -181,38 +224,67 @@ export default function ProfessionalDashboardPage() {
         ) : (
           <div className="divide-y divide-[var(--border-default)]">
             {active.map((b) => (
-              <div
-                key={b.id}
-                className="flex flex-wrap items-center justify-between gap-4 py-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs text-[var(--ink-muted)]">
-                      {b.reference_code}
-                    </span>
-                    <span className="text-sm font-semibold">{b.service_name}</span>
-                    <Badge tone={statusTone(b.status)}>{b.status}</Badge>
+              <div key={b.id} className="py-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs text-[var(--ink-muted)]">
+                        {b.reference_code}
+                      </span>
+                      <span className="text-sm font-semibold">{b.service_name}</span>
+                      <Badge tone={statusTone(b.status)}>{b.status}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+                      {b.customer_name ? <strong>{b.customer_name}</strong> : "Customer"} ·{" "}
+                      {b.address_line1}, {b.city} · Estimate:{" "}
+                      {formatMoneyMinor(b.quoted_amount_minor, b.currency_code)}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--ink-secondary)]">
-                    {b.address_line1}, {b.city} · Estimate:{" "}
-                    {formatMoneyMinor(b.quoted_amount_minor, b.currency_code)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {b.status === "ACCEPTED" && (
-                    <Button size="sm" onClick={() => act(b.id, "start")}>
-                      Start Work
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setRouteBookingId((prev) => (prev === b.id ? null : b.id))
+                      }
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      {routeBookingId === b.id ? "Hide Route" : "Route & Distance"}
                     </Button>
-                  )}
-                  {b.status === "IN_PROGRESS" && (
-                    <Button size="sm" onClick={() => act(b.id, "complete")}>
-                      Mark Completed
+                    {b.status === "ACCEPTED" && (
+                      <Button
+                        size="sm"
+                        loading={actingKey === `${b.id}:start`}
+                        disabled={Boolean(actingKey)}
+                        onClick={() => act(b.id, "start")}
+                      >
+                        Start Work
+                      </Button>
+                    )}
+                    {b.status === "IN_PROGRESS" && (
+                      <Button
+                        size="sm"
+                        loading={actingKey === `${b.id}:complete`}
+                        disabled={Boolean(actingKey)}
+                        onClick={() => act(b.id, "complete")}
+                      >
+                        Mark Completed
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={actingKey === `${b.id}:cancel`}
+                      disabled={Boolean(actingKey)}
+                      onClick={() => act(b.id, "cancel")}
+                    >
+                      Cancel
                     </Button>
-                  )}
-                  <Button variant="ghost" size="sm" onClick={() => act(b.id, "cancel")}>
-                    Cancel
-                  </Button>
+                  </div>
                 </div>
+                {routeBookingId === b.id && (
+                  <LiveRouteMap bookingId={b.id} viewerRole="professional" />
+                )}
               </div>
             ))}
           </div>

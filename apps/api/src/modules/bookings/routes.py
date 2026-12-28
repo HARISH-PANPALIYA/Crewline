@@ -2,9 +2,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from apps.api.src.core.errors import ConflictError, NotFoundError
 from apps.api.src.core.pagination import PageResponse
 from apps.api.src.infrastructure.db import get_db
 from apps.api.src.modules.bookings.models import Booking, BookingAssignment
+from apps.api.src.modules.bookings.policies import assert_can_view_booking
 from apps.api.src.modules.bookings.service import (
     accept_booking_offer,
     create_booking,
@@ -17,7 +19,7 @@ from apps.api.src.modules.identity.dependencies import CurrentUser, get_current_
 from apps.api.src.modules.professionals.models import ProfessionalProfile
 from fastapi import APIRouter, Depends, Header, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
@@ -108,6 +110,93 @@ def list_my_bookings(
         .all()
     )
     return PageResponse.build([serialize_booking(db, b) for b in rows], total, page, page_size)
+
+
+@router.get("/{booking_id}/live-route", response_model=dict[str, Any])
+def get_live_route(
+    booking_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return both customer & worker coordinates + PostGIS distance once accepted.
+
+    Strictly restricted to booking participants (customer, assigned worker, admin)
+    and ONLY while the booking is ACCEPTED or IN_PROGRESS.
+    """
+    booking = db.execute(select(Booking).where(Booking.id == booking_id)).scalar_one_or_none()
+    if booking is None:
+        raise NotFoundError("Booking not found.")
+    pro_id = db.execute(
+        select(ProfessionalProfile.id).where(ProfessionalProfile.user_id == user.id)
+    ).scalar_one_or_none()
+    assert_can_view_booking(user, booking, pro_id)
+
+    if booking.status not in ("ACCEPTED", "IN_PROGRESS") or booking.professional_id is None:
+        raise ConflictError(
+            "Live route map is available only after a worker accepts the booking and while work is active.",
+            code="route_unavailable",
+        )
+
+    cust_row = (
+        db.execute(
+            text(
+                "SELECT ST_Y(b.service_location::geometry) AS lat, "
+                "       ST_X(b.service_location::geometry) AS lng, "
+                "       u.full_name AS customer_name, "
+                "       s.name AS service_name "
+                "FROM bookings b "
+                "JOIN users u ON u.id = b.customer_id "
+                "JOIN services s ON s.id = b.service_id "
+                "WHERE b.id = :bid"
+            ),
+            {"bid": booking.id},
+        )
+        .mappings()
+        .one()
+    )
+
+    pro_row = (
+        db.execute(
+            text(
+                "SELECT pp.id, pp.display_name, pp.updated_at, "
+                "       CASE WHEN pp.base_location IS NOT NULL "
+                "            THEN ST_Y(pp.base_location::geometry) ELSE NULL END AS lat, "
+                "       CASE WHEN pp.base_location IS NOT NULL "
+                "            THEN ST_X(pp.base_location::geometry) ELSE NULL END AS lng, "
+                "       CASE WHEN pp.base_location IS NOT NULL "
+                "            THEN ST_Distance(pp.base_location, "
+                "                 (SELECT service_location FROM bookings WHERE id = :bid)) "
+                "            ELSE NULL END AS dist_m "
+                "FROM professional_profiles pp WHERE pp.id = :pid"
+            ),
+            {"bid": booking.id, "pid": booking.professional_id},
+        )
+        .mappings()
+        .one()
+    )
+
+    direct_km = (
+        round(float(pro_row["dist_m"]) / 1000.0, 2) if pro_row["dist_m"] is not None else None
+    )
+    return {
+        "booking_id": str(booking.id),
+        "reference_code": booking.reference_code,
+        "status": booking.status,
+        "service_name": cust_row["service_name"],
+        "customer_name": cust_row["customer_name"],
+        "address_line1": booking.address_line1,
+        "city": booking.city,
+        "customer_lat": float(cust_row["lat"]),
+        "customer_lng": float(cust_row["lng"]),
+        "professional_id": str(pro_row["id"]),
+        "professional_name": pro_row["display_name"],
+        "worker_lat": float(pro_row["lat"]) if pro_row["lat"] is not None else None,
+        "worker_lng": float(pro_row["lng"]) if pro_row["lng"] is not None else None,
+        "direct_distance_km": direct_km,
+        "worker_location_updated_at": pro_row["updated_at"].isoformat()
+        if pro_row["updated_at"]
+        else None,
+    }
 
 
 @router.get("/{booking_id}", response_model=dict[str, Any])

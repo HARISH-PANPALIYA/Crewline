@@ -1,14 +1,16 @@
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from apps.api.src.core.config import get_settings
 from apps.api.src.core.errors import NotFoundError
 from apps.api.src.infrastructure.redis_client import get_redis
 from apps.api.src.modules.admin.models import SystemSetting
 from apps.api.src.modules.availability.routes import is_professional_available
 from apps.api.src.modules.bookings.models import Booking
-from apps.api.src.modules.catalog.models import Service
+from apps.api.src.modules.catalog.models import Service, ServiceCategory, Skill
 from apps.api.src.modules.professionals.models import ProfessionalProfile
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -21,6 +23,20 @@ DEFAULT_MATCHING_WEIGHTS: dict[str, float] = {
     "experience": 0.10,
     "verification": 0.05,
 }
+
+_STOPWORDS = {
+    "a", "an", "and", "are", "at", "be", "by", "for", "from", "help", "i",
+    "in", "is", "it", "me", "my", "need", "of", "on", "or", "please", "the",
+    "to", "want", "with", "worker", "workers", "someone", "service", "services",
+}
+
+
+def _extract_keywords(query_text: str | None) -> list[str]:
+    if not query_text:
+        return []
+    tokens = [t for t in re.findall(r"[a-z0-9]+", query_text.lower()) if len(t) >= 2]
+    filtered = [t for t in tokens if t not in _STOPWORDS]
+    return filtered[:8] if filtered else tokens[:4]
 
 
 def load_matching_weights(db: Session) -> dict[str, float]:
@@ -69,9 +85,12 @@ def compute_normalized_score(
     review_count: int,
     years_experience: int,
     is_verified: bool,
+    text_relevance: float | None = None,
 ) -> ScoreBreakdown:
     if requested_skill_count > 0:
         skill_score = min(1.0, matched_skill_count / requested_skill_count)
+    elif text_relevance is not None:
+        skill_score = max(0.0, min(1.0, text_relevance))
     else:
         skill_score = 1.0
 
@@ -130,9 +149,11 @@ def _has_booking_conflict(
 def search_matching_professionals(
     db: Session,
     *,
-    service_id: UUID,
     lat: float,
     lng: float,
+    service_id: UUID | None = None,
+    category_id: UUID | None = None,
+    query_text: str | None = None,
     radius_km: float = 25.0,
     skill_ids: list[UUID] | None = None,
     requested_start: datetime | None = None,
@@ -142,23 +163,66 @@ def search_matching_professionals(
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[dict[str, Any]], int, dict[str, float]]:
-    service = db.execute(
-        select(Service).where(Service.id == service_id, Service.is_active.is_(True))
-    ).scalar_one_or_none()
-    if service is None:
-        raise NotFoundError("Service not found or inactive.")
+    default_currency = get_settings().payment_currency or "INR"
+    service: Service | None = None
+    if service_id is not None:
+        service = db.execute(
+            select(Service).where(Service.id == service_id, Service.is_active.is_(True))
+        ).scalar_one_or_none()
+        if service is None:
+            raise NotFoundError("Service not found or inactive.")
+        if category_id is None:
+            category_id = service.category_id
+    elif category_id is not None:
+        cat = db.execute(
+            select(ServiceCategory).where(
+                ServiceCategory.id == category_id, ServiceCategory.is_active.is_(True)
+            )
+        ).scalar_one_or_none()
+        if cat is None:
+            raise NotFoundError("Category not found or inactive.")
 
-    must_be_verified = service.requires_verification if verified_only is None else verified_only
+    must_be_verified = (
+        service.requires_verification
+        if (verified_only is None and service is not None)
+        else bool(verified_only)
+    )
     max_radius_m = max(100.0, min(200000.0, radius_km * 1000.0))
     weights = load_matching_weights(db)
+    keywords = _extract_keywords(query_text)
 
     # Parameterized PostGIS candidate query:
-    # Matches active users, active offered service, accepting bookings, within requested radius
-    # AND covered by at least one active service area (RADIUS or POLYGON).
+    # - Matches active users, accepting bookings, not suspended.
+    # - Geographic match:
+    #     1) If the worker has active service_areas, respect them (RADIUS or POLYGON)
+    #        AND require distance <= customer's radius_km.
+    #     2) If the worker has NO active service_areas yet, fall back to their saved
+    #        base_location within the customer's radius_km so workers who set their
+    #        location on Profile are discoverable immediately.
+    extra_filters = ""
+    params: dict[str, Any] = {
+        "lng": lng,
+        "lat": lat,
+        "max_radius_m": max_radius_m,
+        "must_be_verified": must_be_verified,
+    }
+    if service_id is not None:
+        extra_filters += "\n          AND ps.service_id = :filter_service_id"
+        params["filter_service_id"] = service_id
+    elif category_id is not None:
+        extra_filters += "\n          AND s.category_id = :filter_category_id"
+        params["filter_category_id"] = category_id
+
     sql = text(
-        """
+        f"""
         WITH query_pt AS (
             SELECT ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography AS geom
+        ),
+        area_presence AS (
+            SELECT professional_id, COUNT(*) AS active_area_count
+            FROM service_areas
+            WHERE is_active = TRUE
+            GROUP BY professional_id
         ),
         covered AS (
             SELECT
@@ -185,6 +249,7 @@ def search_matching_professionals(
             pp.id AS professional_id,
             pp.display_name,
             pp.headline,
+            pp.bio,
             pp.city,
             pp.region,
             pp.country_code,
@@ -193,9 +258,14 @@ def search_matching_professionals(
             pp.average_rating,
             pp.review_count,
             pp.completed_booking_count,
+            ps.service_id AS offered_service_id,
+            s.name AS offered_service_name,
+            s.description AS offered_service_desc,
+            sc.name AS offered_category_name,
             ps.pricing_model,
             ps.base_rate_minor,
             ps.currency_code,
+            ps.notes AS service_notes,
             COALESCE(
                 CASE WHEN pp.base_location IS NOT NULL
                      THEN ST_Distance(pp.base_location, qp.geom)
@@ -206,39 +276,41 @@ def search_matching_professionals(
         FROM professional_profiles pp
         JOIN users u ON u.id = pp.user_id
         JOIN professional_services ps ON ps.professional_id = pp.id
-        JOIN covered c ON c.professional_id = pp.id
+        JOIN services s ON s.id = ps.service_id
+        JOIN service_categories sc ON sc.id = s.category_id
+        LEFT JOIN area_presence ap ON ap.professional_id = pp.id
+        LEFT JOIN covered c ON c.professional_id = pp.id
         CROSS JOIN query_pt qp
         WHERE u.status = 'ACTIVE'
-          AND ps.service_id = :service_id
           AND ps.is_active = TRUE
+          AND s.is_active = TRUE
           AND pp.is_accepting_bookings = TRUE
           AND pp.verification_status <> 'SUSPENDED'
-          AND (:must_be_verified = FALSE OR pp.verification_status = 'VERIFIED')
+          AND (:must_be_verified = FALSE OR pp.verification_status = 'VERIFIED'){extra_filters}
+          AND (
+              (COALESCE(ap.active_area_count, 0) > 0 AND c.professional_id IS NOT NULL)
+              OR (
+                  COALESCE(ap.active_area_count, 0) = 0
+                  AND pp.base_location IS NOT NULL
+                  AND ST_DWithin(pp.base_location, qp.geom, :max_radius_m)
+              )
+          )
         """
     )
 
-    rows = (
-        db.execute(
-            sql,
-            {
-                "lng": lng,
-                "lat": lat,
-                "max_radius_m": max_radius_m,
-                "service_id": service_id,
-                "must_be_verified": must_be_verified,
-            },
-        )
-        .mappings()
-        .all()
-    )
+    rows = db.execute(sql, params).mappings().all()
+
+    # Group multiple services offered by the same worker inside a broad domain
+    grouped: dict[UUID, list[Any]] = {}
+    for r in rows:
+        grouped.setdefault(r["professional_id"], []).append(r)
 
     requested_skills = set(skill_ids or [])
     scored: list[dict[str, Any]] = []
 
-    for r in rows:
-        pro_id: UUID = r["professional_id"]
-        # Optional distance ceiling against actual base_location too
-        dist_m = float(r["distance_meters"]) if r["distance_meters"] is not None else None
+    for pro_id, pro_rows in grouped.items():
+        first = pro_rows[0]
+        dist_m = float(first["distance_meters"]) if first["distance_meters"] is not None else None
         if dist_m is not None and dist_m > max_radius_m:
             continue
 
@@ -246,9 +318,42 @@ def search_matching_professionals(
             select(ProfessionalProfile).where(ProfessionalProfile.id == pro_id)
         ).scalar_one()
         pro_skill_ids = {ps.skill_id for ps in pro.skills}
+        pro_skill_names: list[str] = []
+        if pro_skill_ids:
+            pro_skill_names = list(
+                db.execute(select(Skill.name).where(Skill.id.in_(pro_skill_ids))).scalars().all()
+            )
         matched_skills = (
             len(requested_skills.intersection(pro_skill_ids)) if requested_skills else 0
         )
+
+        # Free-text keyword scoring when customer writes a custom query
+        best_row = first
+        text_relevance: float | None = None
+        if keywords:
+            best_hits = -1
+            for pr in pro_rows:
+                haystack = " ".join(
+                    [
+                        str(pr["offered_service_name"] or ""),
+                        str(pr["offered_service_desc"] or ""),
+                        str(pr["offered_category_name"] or ""),
+                        str(pr["service_notes"] or ""),
+                        str(pr["headline"] or ""),
+                        str(pr["bio"] or ""),
+                        " ".join(pro_skill_names),
+                    ]
+                ).lower()
+                hits = sum(1 for kw in keywords if kw in haystack)
+                if hits > best_hits:
+                    best_hits = hits
+                    best_row = pr
+            # If searching across ALL domains by query alone (no domain/service selected),
+            # require at least one keyword hit. If a broad domain IS selected, keep all
+            # domain workers and rank keyword matches higher.
+            if service_id is None and category_id is None and best_hits <= 0:
+                continue
+            text_relevance = max(0.25 if category_id is not None else 0.0, best_hits / len(keywords))
 
         if requested_start is not None and requested_end is not None:
             has_conflict = _has_booking_conflict(db, pro_id, requested_start, requested_end)
@@ -267,29 +372,33 @@ def search_matching_professionals(
             distance_meters=dist_m,
             max_radius_meters=max_radius_m,
             available_fit=sched_ok,
-            average_rating=float(r["average_rating"]),
-            review_count=int(r["review_count"]),
-            years_experience=int(r["years_experience"]),
-            is_verified=(r["verification_status"] == "VERIFIED"),
+            average_rating=float(first["average_rating"]),
+            review_count=int(first["review_count"]),
+            years_experience=int(first["years_experience"]),
+            is_verified=(first["verification_status"] == "VERIFIED"),
+            text_relevance=text_relevance,
         )
-        # Round distance to nearest 100m for privacy
         approx_distance_m = int(round(dist_m / 100.0) * 100) if dist_m is not None else None
+        matched_service_names = sorted({str(pr["offered_service_name"]) for pr in pro_rows})
         scored.append(
             {
                 "professional_id": pro_id,
-                "display_name": r["display_name"],
-                "headline": r["headline"],
-                "city": r["city"],
-                "region": r["region"],
-                "country_code": r["country_code"],
-                "years_experience": int(r["years_experience"]),
-                "verification_status": r["verification_status"],
-                "average_rating": float(r["average_rating"]),
-                "review_count": int(r["review_count"]),
-                "completed_booking_count": int(r["completed_booking_count"]),
-                "pricing_model": r["pricing_model"],
-                "base_rate_minor": r["base_rate_minor"],
-                "currency_code": r["currency_code"],
+                "display_name": first["display_name"],
+                "headline": first["headline"],
+                "city": first["city"],
+                "region": first["region"],
+                "country_code": first["country_code"],
+                "years_experience": int(first["years_experience"]),
+                "verification_status": first["verification_status"],
+                "average_rating": float(first["average_rating"]),
+                "review_count": int(first["review_count"]),
+                "completed_booking_count": int(first["completed_booking_count"]),
+                "pricing_model": best_row["pricing_model"],
+                "base_rate_minor": best_row["base_rate_minor"],
+                "currency_code": best_row["currency_code"] or default_currency,
+                "matched_service_id": best_row["offered_service_id"],
+                "matched_service_name": best_row["offered_service_name"],
+                "matched_services": matched_service_names,
                 "distance_meters": approx_distance_m,
                 "distance_km": round(approx_distance_m / 1000.0, 1)
                 if approx_distance_m is not None
@@ -309,7 +418,6 @@ def search_matching_professionals(
             }
         )
 
-    # Deterministic tie-breaking: score DESC, distance ASC, completed bookings DESC, UUID ASC
     scored.sort(
         key=lambda item: (
             -item["match_score"],

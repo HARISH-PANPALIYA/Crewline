@@ -213,6 +213,57 @@ def serialize_pro_profile(
     )
 
 
+class ProStatusToggleRequest(BaseModel):
+    is_accepting_bookings: bool
+
+
+@router.patch("/me/status", response_model=ProProfileResponse)
+def toggle_my_active_status(
+    payload: ProStatusToggleRequest,
+    user: CurrentUser = Depends(require_roles("professional")),
+    db: Session = Depends(get_db),
+) -> ProProfileResponse:
+    """Toggle worker Active / Inactive status cleanly without resending full profile."""
+    pro = _get_pro_for_user(db, user.id)
+    before = pro.is_accepting_bookings
+    pro.is_accepting_bookings = payload.is_accepting_bookings
+    record_audit_event(
+        db,
+        action="professional.status_toggled",
+        resource_type="professional_profile",
+        resource_id=pro.id,
+        actor_id=user.id,
+        actor_role="professional",
+        before_state={"is_accepting_bookings": before},
+        after_state={"is_accepting_bookings": pro.is_accepting_bookings},
+    )
+    db.commit()
+    db.refresh(pro)
+    return serialize_pro_profile(db, pro, include_exact_coords=True)
+
+
+class ProLiveLocationRequest(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    city: str | None = Field(default=None, max_length=120)
+
+
+@router.patch("/me/location", response_model=ProProfileResponse)
+def update_my_live_location(
+    payload: ProLiveLocationRequest,
+    user: CurrentUser = Depends(require_roles("professional")),
+    db: Session = Depends(get_db),
+) -> ProProfileResponse:
+    """Update the worker's live GPS position in PostGIS for active job route tracking."""
+    pro = _get_pro_for_user(db, user.id)
+    pro.base_location = point_wkt(payload.lat, payload.lng)
+    if payload.city and payload.city.strip():
+        pro.city = payload.city.strip()
+    db.commit()
+    db.refresh(pro)
+    return serialize_pro_profile(db, pro, include_exact_coords=True)
+
+
 @router.get("/me", response_model=ProProfileResponse)
 def get_my_profile(
     user: CurrentUser = Depends(require_roles("professional")),

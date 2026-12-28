@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
 import {
   Button,
   EmptyState,
@@ -46,9 +47,8 @@ export default function CoveragePage() {
   const [error, setError] = useState<string | null>(null);
 
   const [label, setLabel] = useState("Primary Service Zone");
-  const [lat, setLat] = useState("12.9716");
-  const [lng, setLng] = useState("77.5946");
-  const [radiusKm, setRadiusKm] = useState("15");
+  const [zoneLoc, setZoneLoc] = useState<SelectedLocation | null>(null);
+  const [radiusKm, setRadiusKm] = useState(15);
 
   const [dow, setDow] = useState("0");
   const [startTime, setStartTime] = useState("09:00");
@@ -102,6 +102,10 @@ export default function CoveragePage() {
 
   async function addArea(e: React.FormEvent) {
     e.preventDefault();
+    if (!zoneLoc) {
+      setError("Pick your service area center using current location or the map.");
+      return;
+    }
     setError(null);
     try {
       await apiFetch("/locations/service-areas", {
@@ -109,9 +113,9 @@ export default function CoveragePage() {
         body: JSON.stringify({
           label,
           area_type: "RADIUS",
-          center_lat: Number(lat),
-          center_lng: Number(lng),
-          radius_meters: Math.round(Number(radiusKm) * 1000),
+          center_lat: zoneLoc.lat,
+          center_lng: zoneLoc.lng,
+          radius_meters: Math.round(radiusKm * 1000),
         }),
       });
       await load();
@@ -180,17 +184,18 @@ export default function CoveragePage() {
             <Field label="Zone label">
               <input className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} required />
             </Field>
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Lat">
-                <input type="number" step="any" className={inputClass} value={lat} onChange={(e) => setLat(e.target.value)} required />
-              </Field>
-              <Field label="Lng">
-                <input type="number" step="any" className={inputClass} value={lng} onChange={(e) => setLng(e.target.value)} required />
-              </Field>
-              <Field label="Radius km">
-                <input type="number" min={1} max={200} className={inputClass} value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)} required />
-              </Field>
-            </div>
+            <LocationPicker
+              value={zoneLoc}
+              onChange={(loc) => {
+                setZoneLoc(loc);
+                if (loc.city && label === "Primary Service Zone") setLabel(`${loc.city} Zone`);
+              }}
+              radiusKm={radiusKm}
+              onRadiusChange={setRadiusKm}
+              showRadius
+              currentLocationOnly
+              heightClass="h-52"
+            />
             <Button type="submit" size="sm">
               Add service area
             </Button>

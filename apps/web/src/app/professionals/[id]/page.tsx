@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { MapPin, ShieldCheck, Star } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { PublicHeader } from "@/components/AppShell";
+import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
 import {
   Badge,
   Button,
@@ -24,6 +25,7 @@ function ProfessionalDetailContent() {
   const params = useParams<{ id: string }>();
   const sp = useSearchParams();
   const preferredService = sp.get("service") || "";
+  const initialQuery = sp.get("q") || "";
   const router = useRouter();
   const { user } = useAuth();
   const [pro, setPro] = useState<ProProfile | null>(null);
@@ -34,9 +36,8 @@ function ProfessionalDetailContent() {
   const [serviceId, setServiceId] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
-  const [lat, setLat] = useState("12.9716");
-  const [lng, setLng] = useState("77.5946");
-  const [description, setDescription] = useState("");
+  const [location, setLocation] = useState<SelectedLocation | null>(null);
+  const [description, setDescription] = useState(initialQuery);
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingMsg, setBookingMsg] = useState<string | null>(null);
 
@@ -68,6 +69,10 @@ function ProfessionalDetailContent() {
       router.push(`/login?next=/professionals/${params.id}`);
       return;
     }
+    if (!location) {
+      setError("Please select your service location on the map.");
+      return;
+    }
     setBookingBusy(true);
     setError(null);
     setBookingMsg(null);
@@ -79,10 +84,10 @@ function ProfessionalDetailContent() {
         body: JSON.stringify({
           service_id: serviceId,
           preferred_professional_id: pro?.id,
-          lat: Number(lat),
-          lng: Number(lng),
-          address_line1: address,
-          city,
+          lat: location.lat,
+          lng: location.lng,
+          address_line1: address || location.label.slice(0, 180),
+          city: city || location.city || "Local",
           description,
         }),
       });
@@ -114,6 +119,9 @@ function ProfessionalDetailContent() {
                       <ShieldCheck className="h-3 w-3 mr-1" />
                     )}
                     {pro.verification_status}
+                  </Badge>
+                  <Badge tone={pro.is_accepting_bookings ? "success" : "danger"}>
+                    {pro.is_accepting_bookings ? "ACTIVE" : "INACTIVE"}
                   </Badge>
                 </div>
                 <p className="mt-2 text-sm text-[var(--ink-secondary)]">{pro.headline}</p>
@@ -218,6 +226,18 @@ function ProfessionalDetailContent() {
                 title="Request a Booking"
                 description="Direct booking offer sent straight to this professional."
               >
+                {user && user.id === pro.user_id && (
+                  <div className="mb-3 rounded-[4px] border border-[#c7b079] bg-[#fbf8f0] px-3 py-2 text-xs text-[var(--ink-secondary)]">
+                    This is your own worker profile. To test sending a job request, sign in with a
+                    separate customer account (for example, in an Incognito/private window).
+                  </div>
+                )}
+                {!pro.is_accepting_bookings && (
+                  <div className="mb-3 rounded-[4px] border border-[#e4c3be] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                    This worker is currently <strong>Inactive</strong> and not accepting new job
+                    requests.
+                  </div>
+                )}
                 {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
                 {bookingMsg && (
                   <div className="mb-3 rounded-[4px] bg-[var(--success-soft)] px-3 py-2 text-xs text-[var(--success)]">
@@ -256,28 +276,18 @@ function ProfessionalDetailContent() {
                       required
                     />
                   </Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Latitude">
-                      <input
-                        type="number"
-                        step="any"
-                        className={inputClass}
-                        value={lat}
-                        onChange={(e) => setLat(e.target.value)}
-                        required
-                      />
-                    </Field>
-                    <Field label="Longitude">
-                      <input
-                        type="number"
-                        step="any"
-                        className={inputClass}
-                        value={lng}
-                        onChange={(e) => setLng(e.target.value)}
-                        required
-                      />
-                    </Field>
-                  </div>
+                  <Field label="Service Location">
+                    <LocationPicker
+                      value={location}
+                      onChange={(loc) => {
+                        setLocation(loc);
+                        if (loc.city && !city) setCity(loc.city);
+                        if (!address) setAddress(loc.label.slice(0, 180));
+                      }}
+                      showRadius={false}
+                      heightClass="h-44"
+                    />
+                  </Field>
                   <Field label="Job Details">
                     <textarea
                       className={inputClass}
@@ -290,10 +300,20 @@ function ProfessionalDetailContent() {
                   <Button
                     type="submit"
                     loading={bookingBusy}
-                    disabled={!pro.services.length}
+                    disabled={
+                      !pro.services.length ||
+                      !pro.is_accepting_bookings ||
+                      Boolean(user && user.id === pro.user_id)
+                    }
                     className="w-full"
                   >
-                    {user ? "Submit Booking Request" : "Sign in to Book"}
+                    {!pro.is_accepting_bookings
+                      ? "Worker Currently Inactive"
+                      : user && user.id === pro.user_id
+                      ? "Cannot Book Your Own Profile"
+                      : user
+                      ? "Submit Booking Request"
+                      : "Sign in to Book"}
                   </Button>
                   {!user && (
                     <p className="text-center text-xs text-[var(--ink-muted)]">

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { PublicHeader } from "@/components/AppShell";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
+import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 function ResetForm() {
   const sp = useSearchParams();
@@ -20,11 +21,17 @@ function ResetForm() {
     setBusy(true);
     setError(null);
     try {
-      await apiFetch("/auth/reset-password", {
-        method: "POST",
-        skipAuth: true,
-        body: JSON.stringify({ token, new_password: password }),
-      });
+      if (isSupabaseConfigured) {
+        const sb = getSupabase();
+        const { error: sbErr } = (await sb?.auth.updateUser({ password })) || {};
+        if (sbErr) throw new Error(sbErr.message);
+      } else {
+        await apiFetch("/auth/reset-password", {
+          method: "POST",
+          skipAuth: true,
+          body: JSON.stringify({ token, new_password: password }),
+        });
+      }
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reset failed.");
@@ -39,7 +46,7 @@ function ResetForm() {
       <Panel>
         {done ? (
           <div className="space-y-4 text-center text-xs text-[var(--ink-secondary)]">
-            <p>Your password has been updated and prior sessions were revoked.</p>
+            <p>Your password has been updated.</p>
             <Link href="/login">
               <Button className="w-full">Sign in</Button>
             </Link>
@@ -57,7 +64,12 @@ function ResetForm() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
-            <Button type="submit" loading={busy} disabled={!token} className="w-full">
+            <Button
+              type="submit"
+              loading={busy}
+              disabled={!isSupabaseConfigured && !token}
+              className="w-full"
+            >
               Update password
             </Button>
           </form>

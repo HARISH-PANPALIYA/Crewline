@@ -10,6 +10,7 @@ from apps.api.src.core.logging import configure_logging, get_logger
 from apps.api.src.core.middleware import RequestContextMiddleware
 from apps.api.src.infrastructure.db import check_database_health
 from apps.api.src.infrastructure.redis_client import get_redis
+from apps.api.src.modules.admin.analytics import analytics_router as admin_analytics_router
 from apps.api.src.modules.admin.routes import router as admin_router
 from apps.api.src.modules.availability.routes import router as availability_router
 from apps.api.src.modules.bookings.routes import router as bookings_router
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
         payments_router,
         disputes_router,
         admin_router,
+        admin_analytics_router,
     ):
         app.include_router(r, prefix=prefix)
 

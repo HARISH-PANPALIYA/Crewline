@@ -5,6 +5,7 @@ import { useState } from "react";
 import { PublicHeader } from "@/components/AppShell";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
 import { apiFetch } from "@/lib/api";
+import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -17,12 +18,22 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<{ message: string }>("/auth/forgot-password", {
-        method: "POST",
-        skipAuth: true,
-        body: JSON.stringify({ email }),
-      });
-      setMessage(res.message);
+      if (isSupabaseConfigured) {
+        const sb = getSupabase();
+        const { error: sbErr } =
+          (await sb?.auth.resetPasswordForEmail(email, {
+            redirectTo: `${window.location.origin}/auth/callback?type=recovery`,
+          })) || {};
+        if (sbErr) throw new Error(sbErr.message);
+        setMessage("If an account exists for that email, a password reset link has been sent.");
+      } else {
+        const res = await apiFetch<{ message: string }>("/auth/forgot-password", {
+          method: "POST",
+          skipAuth: true,
+          body: JSON.stringify({ email }),
+        });
+        setMessage(res.message);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed.");
     } finally {

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { apiFetch, setAuthTokens, silentRefresh } from "@/lib/api";
+import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import type { UserSummary } from "@/lib/types";
 
 interface AuthContextValue {
@@ -39,6 +40,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    const sb = getSupabase();
+
+    if (isSupabaseConfigured && sb) {
+      sb.auth.getSession().then(async ({ data }) => {
+        if (data.session?.access_token) {
+          setAuthTokens(data.session.access_token, null);
+          if (mounted) await fetchMe();
+        } else if (mounted) {
+          setUser(null);
+        }
+        if (mounted) setLoading(false);
+      });
+
+      const { data: sub } = sb.auth.onAuthStateChange(async (_event, session) => {
+        if (session?.access_token) {
+          setAuthTokens(session.access_token, null);
+          if (mounted) await fetchMe();
+        } else {
+          setAuthTokens(null, null);
+          if (mounted) setUser(null);
+        }
+      });
+
+      return () => {
+        mounted = false;
+        sub.subscription.unsubscribe();
+      };
+    }
+
     (async () => {
       const ok = await silentRefresh();
       if (ok && mounted) {
@@ -51,26 +81,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchMe]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await apiFetch<{
-      access_token: string;
-      csrf_token: string;
-      user: UserSummary;
-    }>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-      skipAuth: true,
-    });
-    setAuthTokens(res.access_token, res.csrf_token);
-    setUser(res.user);
-    return res.user;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      if (isSupabaseConfigured) {
+        const sb = getSupabase();
+        if (!sb) throw new Error("Supabase client is not initialized.");
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw new Error(error.message);
+        if (!data.session?.access_token) {
+          throw new Error("Please verify your email address before signing in.");
+        }
+        setAuthTokens(data.session.access_token, null);
+        const me = await fetchMe();
+        if (!me) throw new Error("Failed to sync your account with the Crewline API.");
+        return me;
+      }
+
+      const res = await apiFetch<{
+        access_token: string;
+        csrf_token: string;
+        user: UserSummary;
+      }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+        skipAuth: true,
+      });
+      setAuthTokens(res.access_token, res.csrf_token);
+      setUser(res.user);
+      return res.user;
+    },
+    [fetchMe]
+  );
 
   const logout = useCallback(async () => {
-    try {
-      await apiFetch("/auth/logout", { method: "POST" });
-    } catch {
-      // Clear local state regardless
+    if (isSupabaseConfigured) {
+      const sb = getSupabase();
+      await sb?.auth.signOut();
+    } else {
+      try {
+        await apiFetch("/auth/logout", { method: "POST" });
+      } catch {
+        // Clear local state regardless
+      }
     }
     setAuthTokens(null, null);
     setUser(null);

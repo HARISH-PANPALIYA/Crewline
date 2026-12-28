@@ -26,6 +26,9 @@ class MatchResultItem(BaseModel):
     pricing_model: str
     base_rate_minor: int | None
     currency_code: str | None
+    matched_service_id: UUID | None = None
+    matched_service_name: str | None = None
+    matched_services: list[str] = []
     distance_meters: int | None
     distance_km: float | None
     matched_skill_count: int
@@ -46,9 +49,11 @@ class MatchSearchResponse(BaseModel):
 
 @router.get("/search", response_model=MatchSearchResponse)
 def search_matches(
-    service_id: UUID = Query(...),
     lat: float = Query(..., ge=-90, le=90),
     lng: float = Query(..., ge=-180, le=180),
+    service_id: UUID | None = Query(default=None),
+    category_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=200),
     radius_km: float = Query(default=25.0, gt=0, le=200),
     skill_ids: list[UUID] | None = Query(default=None),
     requested_start: datetime | None = Query(default=None),
@@ -67,6 +72,8 @@ def search_matches(
     items, total, weights = search_matching_professionals(
         db,
         service_id=service_id,
+        category_id=category_id,
+        query_text=q,
         lat=lat,
         lng=lng,
         radius_km=radius_km,

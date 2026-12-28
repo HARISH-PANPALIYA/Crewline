@@ -198,32 +198,51 @@ def set_user_status(
     return to_user_summary(user)
 
 
-@router.get("/verifications", response_model=PageResponse[ProVerificationResponse])
+class AdminVerificationOut(ProVerificationResponse):
+    professional_name: str | None = None
+    professional_email: str | None = None
+    city: str | None = None
+
+
+@router.get("/verifications", response_model=PageResponse[AdminVerificationOut])
 def list_verifications(
     status_filter: str | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=50),
     admin: CurrentUser = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
-) -> PageResponse[ProVerificationResponse]:
-    stmt = select(ProfessionalVerification)
+) -> PageResponse[AdminVerificationOut]:
+    stmt = (
+        select(
+            ProfessionalVerification,
+            ProfessionalProfile.display_name,
+            ProfessionalProfile.city,
+            User.email,
+        )
+        .join(
+            ProfessionalProfile,
+            ProfessionalProfile.id == ProfessionalVerification.professional_id,
+        )
+        .join(User, User.id == ProfessionalProfile.user_id)
+    )
     count_stmt = select(func.count(ProfessionalVerification.id))
     if status_filter:
         stmt = stmt.where(ProfessionalVerification.status == status_filter.upper())
         count_stmt = count_stmt.where(ProfessionalVerification.status == status_filter.upper())
     total = db.execute(count_stmt).scalar_one()
-    rows = (
-        db.execute(
-            stmt.order_by(ProfessionalVerification.submitted_at.asc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-        .scalars()
-        .all()
-    )
-    return PageResponse.build(
-        [ProVerificationResponse.model_validate(r) for r in rows], total, page, page_size
-    )
+    rows = db.execute(
+        stmt.order_by(ProfessionalVerification.submitted_at.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    items = []
+    for ver, pname, pcity, pemail in rows:
+        base = ProVerificationResponse.model_validate(ver).model_dump()
+        base["professional_name"] = pname
+        base["professional_email"] = pemail
+        base["city"] = pcity
+        items.append(AdminVerificationOut(**base))
+    return PageResponse.build(items, total, page, page_size)
 
 
 @router.post("/verifications/{verification_id}/decision", response_model=ProVerificationResponse)

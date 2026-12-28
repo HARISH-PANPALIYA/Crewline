@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Trash2, X } from "lucide-react";
+import { LocationPicker, type SelectedLocation } from "@/components/LocationPicker";
+import { WorkerActiveToggle } from "@/components/WorkerActiveToggle";
 import {
   Badge,
   Button,
@@ -13,31 +15,53 @@ import {
 } from "@/design-system/components";
 import { apiFetch, formatMoneyMinor } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import type { ProProfile, ServiceItem, SkillItem } from "@/lib/types";
+import type { Category, ProProfile, ServiceItem, SkillItem } from "@/lib/types";
 
 export default function ProProfileEditorPage() {
   const { user } = useAuth();
   const [profile, setProfile] = useState<ProProfile | null>(null);
+  const [catalogCategories, setCatalogCategories] = useState<Category[]>([]);
   const [catalogServices, setCatalogServices] = useState<ServiceItem[]>([]);
   const [catalogSkills, setCatalogSkills] = useState<SkillItem[]>([]);
+  const [addCategoryId, setAddCategoryId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingService, setSavingService] = useState(false);
+  const [savingSkill, setSavingSkill] = useState(false);
+  const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null);
+  const [serviceSavedMsg, setServiceSavedMsg] = useState<string | null>(null);
+  const [skillSavedMsg, setSkillSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showToast(type: "success" | "error", text: string) {
+    setToast({ type, text });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const [displayName, setDisplayName] = useState("");
   const [headline, setHeadline] = useState("");
   const [bio, setBio] = useState("");
   const [yearsExp, setYearsExp] = useState("0");
   const [city, setCity] = useState("");
-  const [country, setCountry] = useState("");
-  const [lat, setLat] = useState("");
-  const [lng, setLng] = useState("");
+  const [country, setCountry] = useState("IN");
+  const [baseLoc, setBaseLoc] = useState<SelectedLocation | null>(null);
+  const [locDirty, setLocDirty] = useState(false);
   const [accepting, setAccepting] = useState(true);
 
   const [addServiceId, setAddServiceId] = useState("");
+  const [serviceNotes, setServiceNotes] = useState("");
   const [pricingModel, setPricingModel] = useState<"HOURLY" | "FIXED" | "QUOTE">("HOURLY");
-  const [rateMajor, setRateMajor] = useState("50");
-  const [currency, setCurrency] = useState("USD");
+  const [rateMajor, setRateMajor] = useState("500");
+  const [currency, setCurrency] = useState("INR");
 
   const [addSkillId, setAddSkillId] = useState("");
   const [proficiency, setProficiency] = useState("INTERMEDIATE");
@@ -45,13 +69,21 @@ export default function ProProfileEditorPage() {
   async function load() {
     setLoading(true);
     try {
-      const [svcs, sks] = await Promise.all([
+      const [cats, svcs, sks] = await Promise.all([
+        apiFetch<Category[]>("/services/categories", { skipAuth: true }),
         apiFetch<ServiceItem[]>("/services", { skipAuth: true }),
         apiFetch<SkillItem[]>("/services/skills", { skipAuth: true }),
       ]);
+      setCatalogCategories(cats);
       setCatalogServices(svcs);
       setCatalogSkills(sks);
-      if (svcs.length > 0 && !addServiceId) setAddServiceId(svcs[0].id);
+      if (cats.length > 0 && !addCategoryId) {
+        setAddCategoryId(cats[0].id);
+        const firstInCat = svcs.find((s) => s.category_id === cats[0].id);
+        if (firstInCat && !addServiceId) setAddServiceId(firstInCat.id);
+      } else if (svcs.length > 0 && !addServiceId) {
+        setAddServiceId(svcs[0].id);
+      }
       if (sks.length > 0 && !addSkillId) setAddSkillId(sks[0].id);
       try {
         const p = await apiFetch<ProProfile>("/professionals/me");
@@ -61,9 +93,10 @@ export default function ProProfileEditorPage() {
         setBio(p.bio);
         setYearsExp(String(p.years_experience));
         setCity(p.city);
-        setCountry(p.country_code);
-        setLat(p.base_lat !== null ? String(p.base_lat) : "");
-        setLng(p.base_lng !== null ? String(p.base_lng) : "");
+        setCountry(p.country_code || "IN");
+        if (p.base_lat !== null && p.base_lng !== null) {
+          setBaseLoc({ lat: p.base_lat, lng: p.base_lng, label: p.city || "Saved base area", city: p.city });
+        }
         setAccepting(p.is_accepting_bookings);
       } catch {
         setDisplayName(user?.full_name || "");
@@ -81,7 +114,8 @@ export default function ProProfileEditorPage() {
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setMsg(null);
+    setProfileSavedMsg(null);
+    setSavingProfile(true);
     try {
       const p = await apiFetch<ProProfile>("/professionals/me", {
         method: "PUT",
@@ -93,20 +127,37 @@ export default function ProProfileEditorPage() {
           is_accepting_bookings: accepting,
           city,
           country_code: country.toUpperCase().slice(0, 2),
-          base_lat: lat ? Number(lat) : null,
-          base_lng: lng ? Number(lng) : null,
+          base_lat: baseLoc ? baseLoc.lat : null,
+          base_lng: baseLoc ? baseLoc.lng : null,
         }),
       });
       setProfile(p);
-      setMsg("Professional profile saved.");
+      setDisplayName(p.display_name);
+      setHeadline(p.headline);
+      setBio(p.bio);
+      setYearsExp(String(p.years_experience));
+      setCity(p.city);
+      setCountry(p.country_code || "IN");
+      setAccepting(p.is_accepting_bookings);
+      setLocDirty(false);
+      const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const text = `Profile saved at ${timeLabel}.`;
+      setProfileSavedMsg(text);
+      showToast("success", text);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save profile.");
+      const text = err instanceof Error ? err.message : "Could not save profile.";
+      setError(text);
+      showToast("error", text);
+    } finally {
+      setSavingProfile(false);
     }
   }
 
   async function attachService(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setServiceSavedMsg(null);
+    setSavingService(true);
     try {
       const p = await apiFetch<ProProfile>("/professionals/me/services", {
         method: "POST",
@@ -115,18 +166,27 @@ export default function ProProfileEditorPage() {
           pricing_model: pricingModel,
           base_rate_minor: pricingModel === "QUOTE" ? null : Math.round(Number(rateMajor) * 100),
           currency_code: currency.toUpperCase(),
+          notes: serviceNotes.trim(),
         }),
       });
       setProfile(p);
-      setMsg("Service added.");
+      setServiceNotes("");
+      setServiceSavedMsg("Service added.");
+      showToast("success", "Service added to your profile.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add service.");
+      const text = err instanceof Error ? err.message : "Could not add service.";
+      setError(text);
+      showToast("error", text);
+    } finally {
+      setSavingService(false);
     }
   }
 
   async function attachSkill(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setSkillSavedMsg(null);
+    setSavingSkill(true);
     try {
       const p = await apiFetch<ProProfile>("/professionals/me/skills", {
         method: "POST",
@@ -137,9 +197,14 @@ export default function ProProfileEditorPage() {
         }),
       });
       setProfile(p);
-      setMsg("Skill added.");
+      setSkillSavedMsg("Skill added.");
+      showToast("success", "Skill added to your profile.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add skill.");
+      const text = err instanceof Error ? err.message : "Could not add skill.";
+      setError(text);
+      showToast("error", text);
+    } finally {
+      setSavingSkill(false);
     }
   }
 
@@ -147,13 +212,29 @@ export default function ProProfileEditorPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-editorial text-3xl">Profile, Services & Skills</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-editorial text-3xl">Profile, Services & Skills</h1>
+        {profile && (
+          <WorkerActiveToggle
+            isActive={accepting}
+            onChanged={(updated) => {
+              setProfile(updated);
+              setAccepting(updated.is_accepting_bookings);
+              showToast(
+                "success",
+                updated.is_accepting_bookings
+                  ? "Status set to Active — visible to customers."
+                  : "Status set to Inactive — hidden from customers."
+              );
+            }}
+            onError={(text) => {
+              setError(text);
+              showToast("error", text);
+            }}
+          />
+        )}
+      </div>
       {error && <ErrorBanner message={error} />}
-      {msg && (
-        <div className="rounded-[4px] border border-[#bdd9c7] bg-[var(--success-soft)] px-4 py-3 text-xs text-[var(--success)]">
-          {msg}
-        </div>
-      )}
 
       <Panel title="Public Profile">
         <form onSubmit={saveProfile} className="space-y-4">
@@ -198,24 +279,26 @@ export default function ProProfileEditorPage() {
                 />
               </Field>
             </div>
-            <Field label="Base Latitude" hint="Never shown exactly to the public.">
-              <input
-                type="number"
-                step="any"
-                className={inputClass}
-                value={lat}
-                onChange={(e) => setLat(e.target.value)}
-              />
-            </Field>
-            <Field label="Base Longitude">
-              <input
-                type="number"
-                step="any"
-                className={inputClass}
-                value={lng}
-                onChange={(e) => setLng(e.target.value)}
-              />
-            </Field>
+            <div className="md:col-span-2">
+              <Field label="Current Base Location (GPS only — exact pin never shown publicly)">
+                <LocationPicker
+                  value={baseLoc}
+                  onChange={(loc) => {
+                    setBaseLoc(loc);
+                    setLocDirty(true);
+                    if (loc.city && !city) setCity(loc.city);
+                  }}
+                  showRadius={false}
+                  currentLocationOnly
+                  heightClass="h-48"
+                />
+                {locDirty && (
+                  <p className="mt-1.5 text-xs font-medium text-[var(--earth)]">
+                    New GPS location captured — click &ldquo;Save Profile&rdquo; below to apply it.
+                  </p>
+                )}
+              </Field>
+            </div>
           </div>
           <Field label="Bio">
             <textarea
@@ -233,7 +316,21 @@ export default function ProProfileEditorPage() {
             />
             Accepting new booking requests
           </label>
-          <Button type="submit">Save Profile</Button>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button type="submit" loading={savingProfile}>
+              {savingProfile ? "Saving..." : "Save Profile"}
+            </Button>
+            {profileSavedMsg && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#bdd9c7] bg-[var(--success-soft)] px-3 py-1.5 text-xs font-medium text-[var(--success)]"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {profileSavedMsg}
+              </span>
+            )}
+          </div>
         </form>
       </Panel>
 
@@ -251,10 +348,18 @@ export default function ProProfileEditorPage() {
                   </div>
                   <button
                     onClick={async () => {
-                      await apiFetch(`/professionals/me/services/${s.service_id}`, {
-                        method: "DELETE",
-                      });
-                      await load();
+                      try {
+                        await apiFetch(`/professionals/me/services/${s.service_id}`, {
+                          method: "DELETE",
+                        });
+                        showToast("success", `Removed ${s.service_name}.`);
+                        await load();
+                      } catch (err) {
+                        const text =
+                          err instanceof Error ? err.message : "Could not remove service.";
+                        setError(text);
+                        showToast("error", text);
+                      }
                     }}
                     className="text-[var(--danger)] cursor-pointer"
                     aria-label="Remove service"
@@ -266,18 +371,50 @@ export default function ProProfileEditorPage() {
             </div>
             {catalogServices.length > 0 && (
               <form onSubmit={attachService} className="space-y-3 border-t border-[var(--border-default)] pt-4">
-                <Field label="Add catalog service">
+                <Field label="Broad trade domain">
+                  <select
+                    className={inputClass}
+                    value={addCategoryId}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setAddCategoryId(nextCat);
+                      const first = catalogServices.find((s) => !nextCat || s.category_id === nextCat);
+                      if (first) setAddServiceId(first.id);
+                    }}
+                  >
+                    <option value="">All domains</option>
+                    {catalogCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Sub-task you can repair / perform">
                   <select
                     className={inputClass}
                     value={addServiceId}
                     onChange={(e) => setAddServiceId(e.target.value)}
                   >
-                    {catalogServices.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
+                    {catalogServices
+                      .filter((s) => !addCategoryId || s.category_id === addCategoryId)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
                   </select>
+                </Field>
+                <Field
+                  label="Specific repairs / keywords (optional)"
+                  hint="Helps customers find you when they type a custom query (e.g. 'MCB tripping, inverter fan, geyser coil')."
+                >
+                  <input
+                    className={inputClass}
+                    value={serviceNotes}
+                    onChange={(e) => setServiceNotes(e.target.value)}
+                    placeholder="e.g. Split AC gas refill, copper piping, fan capacitor..."
+                  />
                 </Field>
                 <div className="grid grid-cols-3 gap-2">
                   <Field label="Model">
@@ -293,10 +430,10 @@ export default function ProProfileEditorPage() {
                       <option value="QUOTE">Quote</option>
                     </select>
                   </Field>
-                  <Field label="Rate">
+                  <Field label="Rate (₹)">
                     <input
                       type="number"
-                      step="0.01"
+                      step="1"
                       className={inputClass}
                       value={rateMajor}
                       onChange={(e) => setRateMajor(e.target.value)}
@@ -308,13 +445,24 @@ export default function ProProfileEditorPage() {
                       className={inputClass}
                       maxLength={3}
                       value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
+                      onChange={(e) => setCurrency(e.target.value.toUpperCase())}
                     />
                   </Field>
                 </div>
-                <Button type="submit" size="sm" variant="secondary">
-                  Add service
-                </Button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button type="submit" size="sm" variant="secondary" loading={savingService}>
+                    Add service
+                  </Button>
+                  {serviceSavedMsg && (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--success)]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {serviceSavedMsg}
+                    </span>
+                  )}
+                </div>
               </form>
             )}
           </Panel>
@@ -328,10 +476,18 @@ export default function ProProfileEditorPage() {
                   </Badge>
                   <button
                     onClick={async () => {
-                      await apiFetch(`/professionals/me/skills/${sk.skill_id}`, {
-                        method: "DELETE",
-                      });
-                      await load();
+                      try {
+                        await apiFetch(`/professionals/me/skills/${sk.skill_id}`, {
+                          method: "DELETE",
+                        });
+                        showToast("success", `Removed ${sk.skill_name}.`);
+                        await load();
+                      } catch (err) {
+                        const text =
+                          err instanceof Error ? err.message : "Could not remove skill.";
+                        setError(text);
+                        showToast("error", text);
+                      }
                     }}
                     className="text-[var(--danger)] cursor-pointer"
                     aria-label="Remove skill"
@@ -368,12 +524,46 @@ export default function ProProfileEditorPage() {
                     <option value="EXPERT">Expert</option>
                   </select>
                 </Field>
-                <Button type="submit" size="sm" variant="secondary">
-                  Add skill
-                </Button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button type="submit" size="sm" variant="secondary" loading={savingSkill}>
+                    Add skill
+                  </Button>
+                  {skillSavedMsg && (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--success)]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {skillSavedMsg}
+                    </span>
+                  )}
+                </div>
               </form>
             )}
           </Panel>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-[4px] border px-4 py-3 text-xs font-medium shadow-lg ${
+            toast.type === "success"
+              ? "border-[#bdd9c7] bg-[var(--success-soft)] text-[var(--success)]"
+              : "border-[#e4c3be] bg-[var(--danger-soft)] text-[var(--danger)]"
+          }`}
+        >
+          {toast.type === "success" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+          <span>{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="ml-1 opacity-70 hover:opacity-100 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>

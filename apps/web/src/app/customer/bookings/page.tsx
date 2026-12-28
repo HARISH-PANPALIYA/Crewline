@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Navigation } from "lucide-react";
+import { LiveRouteMap } from "@/components/LiveRouteMap";
 import {
   Badge,
   Button,
@@ -17,6 +19,8 @@ import type { BookingDetail, PageResponse } from "@/lib/types";
 
 export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState<BookingDetail[]>([]);
+  const [routeBookingId, setRouteBookingId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -49,6 +53,8 @@ export default function CustomerBookingsPage() {
   }, []);
 
   async function cancelBooking(id: string) {
+    if (busyKey) return;
+    setBusyKey(`cancel:${id}`);
     try {
       await apiFetch(`/bookings/${id}/cancel`, {
         method: "POST",
@@ -58,12 +64,15 @@ export default function CustomerBookingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel booking.");
+    } finally {
+      setBusyKey(null);
     }
   }
 
   async function submitReview(e: React.FormEvent) {
     e.preventDefault();
-    if (!reviewBookingId) return;
+    if (!reviewBookingId || busyKey) return;
+    setBusyKey(`review:${reviewBookingId}`);
     try {
       await apiFetch("/reviews", {
         method: "POST",
@@ -79,12 +88,15 @@ export default function CustomerBookingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit review.");
+    } finally {
+      setBusyKey(null);
     }
   }
 
   async function submitDispute(e: React.FormEvent) {
     e.preventDefault();
-    if (!disputeBookingId) return;
+    if (!disputeBookingId || busyKey) return;
+    setBusyKey(`dispute:${disputeBookingId}`);
     try {
       await apiFetch("/disputes", {
         method: "POST",
@@ -100,6 +112,8 @@ export default function CustomerBookingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not open dispute.");
+    } finally {
+      setBusyKey(null);
     }
   }
 
@@ -155,8 +169,25 @@ export default function CustomerBookingsPage() {
                 )}
 
                 <div className="flex flex-wrap gap-2">
+                  {["ACCEPTED", "IN_PROGRESS"].includes(b.status) && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setRouteBookingId((prev) => (prev === b.id ? null : b.id))
+                      }
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      {routeBookingId === b.id ? "Hide Route Map" : "Track Worker & Route"}
+                    </Button>
+                  )}
                   {["REQUESTED", "MATCHING", "OFFERED", "ACCEPTED"].includes(b.status) && (
-                    <Button variant="secondary" size="sm" onClick={() => cancelBooking(b.id)}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={busyKey === `cancel:${b.id}`}
+                      disabled={Boolean(busyKey)}
+                      onClick={() => cancelBooking(b.id)}
+                    >
                       Cancel booking
                     </Button>
                   )}
@@ -175,6 +206,11 @@ export default function CustomerBookingsPage() {
                     </Button>
                   )}
                 </div>
+
+                {["ACCEPTED", "IN_PROGRESS"].includes(b.status) &&
+                  routeBookingId === b.id && (
+                    <LiveRouteMap bookingId={b.id} viewerRole="customer" />
+                  )}
 
                 {reviewBookingId === b.id && (
                   <form
@@ -203,7 +239,12 @@ export default function CustomerBookingsPage() {
                       />
                     </Field>
                     <div className="flex gap-2">
-                      <Button type="submit" size="sm">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        loading={busyKey === `review:${b.id}`}
+                        disabled={Boolean(busyKey)}
+                      >
                         Submit review
                       </Button>
                       <Button
@@ -246,7 +287,13 @@ export default function CustomerBookingsPage() {
                       />
                     </Field>
                     <div className="flex gap-2">
-                      <Button type="submit" variant="danger" size="sm">
+                      <Button
+                        type="submit"
+                        variant="danger"
+                        size="sm"
+                        loading={busyKey === `dispute:${b.id}`}
+                        disabled={Boolean(busyKey)}
+                      >
                         Submit dispute
                       </Button>
                       <Button

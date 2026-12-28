@@ -1,12 +1,24 @@
 import { BRAND } from "@/config/brand";
+import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
-// In-memory token storage ONLY — never localStorage!
+// In-memory token storage for non-Supabase local fallback / tests.
 let inMemoryAccessToken: string | null = null;
 let inMemoryCsrfToken: string | null = null;
 
 export function setAuthTokens(accessToken: string | null, csrfToken: string | null) {
   inMemoryAccessToken = accessToken;
   inMemoryCsrfToken = csrfToken;
+}
+
+export async function getActiveAccessToken(): Promise<string | null> {
+  if (isSupabaseConfigured) {
+    const sb = getSupabase();
+    if (sb) {
+      const { data } = await sb.auth.getSession();
+      if (data.session?.access_token) return data.session.access_token;
+    }
+  }
+  return inMemoryAccessToken;
 }
 
 export function getAccessToken(): string | null {
@@ -53,6 +65,16 @@ async function parseError(res: Response): Promise<ApiError> {
 let refreshPromise: Promise<boolean> | null = null;
 
 export async function silentRefresh(): Promise<boolean> {
+  if (isSupabaseConfigured) {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const { data } = await sb.auth.getSession();
+    if (data.session?.access_token) {
+      setAuthTokens(data.session.access_token, null);
+      return true;
+    }
+    return false;
+  }
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     const csrf = inMemoryCsrfToken || readCookie("crewline_csrf");
@@ -91,8 +113,12 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (!(rest.body instanceof FormData) && rest.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (!skipAuth && inMemoryAccessToken) {
-    headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+  if (!skipAuth) {
+    const token = await getActiveAccessToken();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+      inMemoryAccessToken = token;
+    }
   }
 
   const res = await fetch(`${BRAND.apiUrl}${path}`, {
@@ -102,9 +128,18 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   });
 
   if (res.status === 401 && !skipAuth && !isRetry && path !== "/auth/login") {
-    const refreshed = await silentRefresh();
-    if (refreshed) {
-      return apiFetch<T>(path, { ...options, isRetry: true });
+    if (isSupabaseConfigured) {
+      const sb = getSupabase();
+      const { data } = (await sb?.auth.refreshSession()) || { data: null };
+      if (data?.session?.access_token) {
+        setAuthTokens(data.session.access_token, null);
+        return apiFetch<T>(path, { ...options, isRetry: true });
+      }
+    } else {
+      const refreshed = await silentRefresh();
+      if (refreshed) {
+        return apiFetch<T>(path, { ...options, isRetry: true });
+      }
     }
   }
 
@@ -120,14 +155,15 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
 export function formatMoneyMinor(minor: number | null, currency: string | null): string {
   if (minor === null || minor === undefined) return "Quote";
   const code = (currency || BRAND.defaultCurrency).toUpperCase();
+  const locale = code === "INR" ? "en-IN" : undefined;
   try {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: code,
-      maximumFractionDigits: 2,
+      maximumFractionDigits: code === "INR" && minor % 100 === 0 ? 0 : 2,
     }).format(minor / 100);
   } catch {
-    return `${code} ${(minor / 100).toFixed(2)}`;
+    return code === "INR" ? `₹${(minor / 100).toFixed(2)}` : `${code} ${(minor / 100).toFixed(2)}`;
   }
 }
 

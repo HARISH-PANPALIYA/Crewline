@@ -4,14 +4,16 @@ from uuid import UUID
 from apps.api.src.core.config import get_settings
 from apps.api.src.infrastructure.db import get_db
 from apps.api.src.modules.audit.service import record_audit_event
+from apps.api.src.modules.catalog.models import Service
 from apps.api.src.modules.identity.dependencies import CurrentUser, get_current_user
-from apps.api.src.modules.identity.models import User, UserSession
+from apps.api.src.modules.identity.models import Role, User, UserRole, UserSession
 from apps.api.src.modules.identity.schemas import MessageResponse, SessionResponse, UserSummary
 from apps.api.src.modules.identity.service import (
     revoke_all_user_sessions,
     revoke_session,
     to_user_summary,
 )
+from apps.api.src.modules.professionals.models import ProfessionalProfile, ProfessionalService
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -23,6 +25,85 @@ router = APIRouter(prefix="/users", tags=["Users"])
 class UpdateProfileRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=160)
     phone_e164: str | None = Field(default=None, max_length=20)
+
+
+class CompleteOnboardingRequest(BaseModel):
+    role: str = Field(pattern=r"^(customer|professional)$")
+    city: str = Field(default="", max_length=120)
+    service_ids: list[UUID] = Field(default_factory=list, max_length=10)
+
+
+@router.post("/me/complete-onboarding", response_model=UserSummary)
+def complete_onboarding(
+    payload: CompleteOnboardingRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserSummary:
+    """Safely finalize role & blue-collar trades after OAuth sign-in.
+
+    Strictly forbids granting `admin`.
+    """
+    user = db.execute(select(User).where(User.id == current_user.id)).scalar_one()
+    if payload.role == "professional" and not current_user.has_role("professional"):
+        pro_role = db.execute(select(Role).where(Role.code == "professional")).scalar_one()
+        has_link = db.execute(
+            select(UserRole).where(UserRole.user_id == user.id, UserRole.role_id == pro_role.id)
+        ).scalar_one_or_none()
+        if has_link is None:
+            db.add(UserRole(user_id=user.id, role_id=pro_role.id))
+
+        pro = db.execute(
+            select(ProfessionalProfile).where(ProfessionalProfile.user_id == user.id)
+        ).scalar_one_or_none()
+        if pro is None:
+            pro = ProfessionalProfile(
+                user_id=user.id,
+                display_name=user.full_name,
+                headline="Skilled Service Professional",
+                city=payload.city.strip(),
+                country_code="IN",
+                is_accepting_bookings=True,
+                verification_status="UNVERIFIED",
+            )
+            db.add(pro)
+            db.flush()
+        elif payload.city.strip() and not pro.city:
+            pro.city = payload.city.strip()
+
+        for sid in payload.service_ids[:10]:
+            svc = db.execute(
+                select(Service).where(Service.id == sid, Service.is_active.is_(True))
+            ).scalar_one_or_none()
+            if svc is None:
+                continue
+            exists = db.execute(
+                select(ProfessionalService).where(
+                    ProfessionalService.professional_id == pro.id,
+                    ProfessionalService.service_id == svc.id,
+                )
+            ).scalar_one_or_none()
+            if exists is None:
+                db.add(
+                    ProfessionalService(
+                        professional_id=pro.id,
+                        service_id=svc.id,
+                        pricing_model="QUOTE",
+                        currency_code="INR",
+                        is_active=True,
+                    )
+                )
+        record_audit_event(
+            db,
+            action="user.onboarding_completed",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            actor_role="professional",
+            after_state={"role": "professional", "service_count": len(payload.service_ids)},
+        )
+        db.commit()
+        db.refresh(user)
+    return to_user_summary(user)
 
 
 @router.get("/me", response_model=UserSummary)

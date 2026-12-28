@@ -4,10 +4,12 @@ import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PublicHeader } from "@/components/AppShell";
+import { OAuthButtons } from "@/components/OAuthButtons";
 import { BRAND } from "@/config/brand";
 import { Button, ErrorBanner, Field, inputClass, Panel } from "@/design-system/components";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 function LoginForm() {
   const { login } = useAuth();
@@ -40,10 +42,14 @@ function LoginForm() {
         router.push("/customer");
       }
     } catch (err) {
-      if (err instanceof ApiError && err.code === "email_not_verified") {
+      const msg = err instanceof Error ? err.message : "Sign in failed.";
+      if (
+        (err instanceof ApiError && err.code === "email_not_verified") ||
+        msg.toLowerCase().includes("email not confirmed")
+      ) {
         setShowResend(true);
       }
-      setError(err instanceof Error ? err.message : "Sign in failed.");
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -52,12 +58,24 @@ function LoginForm() {
   async function resendVerification() {
     if (!email) return;
     try {
-      const res = await apiFetch<{ message: string }>("/auth/resend-verification", {
-        method: "POST",
-        skipAuth: true,
-        body: JSON.stringify({ email }),
-      });
-      setResendMsg(res.message);
+      if (isSupabaseConfigured) {
+        const sb = getSupabase();
+        const { error: sbErr } =
+          (await sb?.auth.resend({
+            type: "signup",
+            email,
+            options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          })) || {};
+        if (sbErr) throw new Error(sbErr.message);
+        setResendMsg("Verification email sent. Check your inbox and spam folder.");
+      } else {
+        const res = await apiFetch<{ message: string }>("/auth/resend-verification", {
+          method: "POST",
+          skipAuth: true,
+          body: JSON.stringify({ email }),
+        });
+        setResendMsg(res.message);
+      }
       setShowResend(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resend verification email.");
@@ -75,10 +93,19 @@ function LoginForm() {
         </p>
       </div>
       <Panel>
+        <div className="mb-4">
+          <OAuthButtons onError={setError} />
+        </div>
         <form onSubmit={onSubmit} className="space-y-4">
           {error && <ErrorBanner message={error} />}
           {showResend && (
-            <Button type="button" variant="secondary" size="sm" onClick={resendVerification} className="w-full">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={resendVerification}
+              className="w-full"
+            >
               Resend verification email
             </Button>
           )}

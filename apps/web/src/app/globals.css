@@ -1,32 +1,53 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
-/* Crewline Design System Tokens — Warm editorial, restrained earthy palette */
+/* Crewline Design System Tokens — Refined warm editorial palette with interactive color */
 :root {
-  --bg-canvas: #f7f5f0;
+  --bg-canvas: #f6f3ed;
   --bg-surface: #ffffff;
-  --bg-subtle: #efebe3;
-  --bg-muted: #e6e0d4;
-  --border-default: #dcd5c8;
-  --border-strong: #c4bba8;
+  --bg-elevated: #fcfaf6;
+  --bg-subtle: #eee9de;
+  --bg-muted: #e3dcd0;
+  --border-default: #dfd8ca;
+  --border-strong: #c5bba7;
 
-  --ink-primary: #1c1b18;
-  --ink-secondary: #4a4740;
-  --ink-muted: #706b61;
+  --ink-primary: #1a1916;
+  --ink-secondary: #48443d;
+  --ink-muted: #706a5f;
 
-  --accent: #344e3c;          /* Muted forest-olive */
-  --accent-hover: #283d2e;
-  --accent-soft: #e7ede8;
+  /* Primary: Deep pine-emerald */
+  --accent: #1f5440;
+  --accent-hover: #174031;
+  --accent-soft: #e6f1ec;
+  --accent-border: #bdd6c9;
   --accent-text: #ffffff;
 
-  --earth: #8b6642;           /* Restrained terracotta-bronze */
-  --earth-soft: #f5ede4;
+  /* Secondary warm interactive accent: Amber-ochre / terracotta-bronze */
+  --earth: #a86428;
+  --earth-hover: #8a501d;
+  --earth-soft: #faf0e3;
+  --earth-border: #e8cfa9;
 
-  --danger: #8f2f26;
-  --danger-soft: #f9ebe9;
-  --warning: #8f6218;
-  --warning-soft: #f8f1e1;
-  --success: #2a593c;
-  --success-soft: #e5f1e9;
+  /* Tertiary analytical accent: Slate-teal */
+  --teal: #285d6b;
+  --teal-soft: #e6f1f4;
+  --teal-border: #b8d5dd;
+
+  /* Semantic */
+  --danger: #9f3227;
+  --danger-soft: #fbece9;
+  --danger-border: #eabfb8;
+  --warning: #9a6513;
+  --warning-soft: #fbf2de;
+  --warning-border: #ead39f;
+  --success: #1f6142;
+  --success-soft: #e4f3ea;
+  --success-border: #b6dbc5;
+
+  /* Subtle warm architectural shadows */
+  --shadow-xs: 0 1px 2px rgba(28, 25, 20, 0.04);
+  --shadow-sm: 0 2px 8px -2px rgba(28, 25, 20, 0.06), 0 1px 2px rgba(28, 25, 20, 0.03);
+  --shadow-md: 0 10px 28px -8px rgba(28, 25, 20, 0.1), 0 2px 6px -1px rgba(28, 25, 20, 0.04);
 }
 
 @theme inline {
@@ -42,6 +63,8 @@
   --color-accent-soft: var(--accent-soft);
   --color-earth: var(--earth);
   --color-earth-soft: var(--earth-soft);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-newsreader), Georgia, Cambria, serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
@@ -53,6 +76,7 @@ body {
   color: var(--ink-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
 }
 
 /* Crisp accessible focus ring */
@@ -61,8 +85,62 @@ body {
   outline-offset: 2px;
 }
 
-/* Utility classes for consistent editorial rhythm */
+/* Editorial typography utility */
 .font-editorial {
   font-family: var(--font-newsreader), Georgia, serif;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
+}
+
+/* Subtle organic hero atmosphere — warm sage & pale amber, zero loud neon */
+.bg-hero-mesh {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(60% 60% at 88% 12%, rgba(31, 84, 64, 0.09) 0%, transparent 65%),
+    radial-gradient(50% 55% at 10% 88%, rgba(168, 100, 40, 0.08) 0%, transparent 65%),
+    radial-gradient(45% 45% at 62% 72%, rgba(40, 93, 107, 0.05) 0%, transparent 60%);
+}
+
+/* Refined interactive card surface */
+.card-interactive {
+  box-shadow: var(--shadow-xs);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 180ms ease;
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+/* Subtle entry reveal */
+@keyframes crewlineFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: crewlineFadeUp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Clean understated scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: #d2c9b8;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #b5ab97;
 }
