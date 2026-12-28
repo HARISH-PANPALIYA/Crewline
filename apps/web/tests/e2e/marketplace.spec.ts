@@ -51,7 +51,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(ADMIN_EMAIL);
     await page.getByLabel("Password").fill(ADMIN_PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/admin/);
     await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
 
@@ -95,7 +95,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(proEmail);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/professional/);
 
     // Verify admin RBAC denial for professional
@@ -139,7 +139,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(ADMIN_EMAIL);
     await page.getByLabel("Password").fill(ADMIN_PASSWORD);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/admin/);
 
     await page.goto("/admin/verifications");
@@ -164,7 +164,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(custEmail);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/customer/);
 
     // Verify admin RBAC denial for customer
@@ -193,7 +193,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.goto("/login");
     await page.getByLabel("Email address").fill(proEmail);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/professional/);
 
     await page.getByRole("button", { name: "Accept" }).first().click();

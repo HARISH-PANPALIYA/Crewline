@@ -97,18 +97,52 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: crewline-api:ci
-          format: table
+          format: json
+          output: /tmp/trivy-api.json
           severity: HIGH,CRITICAL
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
+      - name: Report & enforce Trivy API scan results
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("/tmp/trivy-api.json"))
+          findings = []
+          for res in data.get("Results", []):
+              for v in res.get("Vulnerabilities", []) or []:
+                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
+          for line in findings[:25]:
+              print(f"::error::{line}")
+          if findings:
+              print(f"::error::Total fixable HIGH/CRITICAL vulnerabilities in API image: {len(findings)}")
+              sys.exit(1)
+          print("API image passed Trivy HIGH/CRITICAL check with 0 fixable vulnerabilities.")
+          PY
       - name: Scan Web image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: crewline-web:ci
-          format: table
+          format: json
+          output: /tmp/trivy-web.json
           severity: HIGH,CRITICAL
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
+      - name: Report & enforce Trivy Web scan results
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("/tmp/trivy-web.json"))
+          findings = []
+          for res in data.get("Results", []):
+              for v in res.get("Vulnerabilities", []) or []:
+                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
+          for line in findings[:25]:
+              print(f"::error::{line}")
+          if findings:
+              print(f"::error::Total fixable HIGH/CRITICAL vulnerabilities in Web image: {len(findings)}")
+              sys.exit(1)
+          print("Web image passed Trivy HIGH/CRITICAL check with 0 fixable vulnerabilities.")
+          PY
 
   e2e:
     runs-on: ubuntu-latest
