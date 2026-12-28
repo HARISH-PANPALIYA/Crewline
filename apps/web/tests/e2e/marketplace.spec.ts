@@ -127,7 +127,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.getByLabel("Country (ISO-2)").fill("IN");
     await page.getByRole("button", { name: /Use my current location/i }).click();
     await expect(page.getByText(/Detected current location:/i)).toBeVisible({ timeout: 15000 });
-    await page.getByRole("button", { name: "Save Profile" }).click();
+    await page.getByRole("button", { name: "Save Profile", exact: true }).click();
     await expect(page.getByText(/Profile saved at/i).first()).toBeVisible();
 
     await page.getByLabel("Broad trade domain").selectOption({ label: categoryName });
