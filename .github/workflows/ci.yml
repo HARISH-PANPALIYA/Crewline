@@ -105,15 +105,22 @@ jobs:
       - name: Report & enforce Trivy API scan results
         run: |
           python3 - <<'PY'
-          import json, sys
+          import json, subprocess, sys
           data = json.load(open("/tmp/trivy-api.json"))
           findings = []
           for res in data.get("Results", []):
               for v in res.get("Vulnerabilities", []) or []:
-                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} ({v.get('PkgPath', '')}) -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
+                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
           for line in findings[:25]:
               print(f"::error::{line}")
           if findings:
+              probe = subprocess.run(
+                  ["docker", "run", "--rm", "--entrypoint", "sh", "crewline-api:ci", "-c",
+                   "find / -iname '*setuptools*' 2>/dev/null | head -n 30; grep -rl '70.3.0' /usr/local/lib/python3.12 2>/dev/null | head -n 10"],
+                  capture_output=True, text=True
+              )
+              if probe.stdout.strip():
+                  print("::notice::setuptools probe: " + probe.stdout.strip().replace("\n", " | "))
               print(f"::error::Total fixable HIGH/CRITICAL vulnerabilities in API image: {len(findings)}")
               sys.exit(1)
           print("API image passed Trivy HIGH/CRITICAL check with 0 fixable vulnerabilities.")
