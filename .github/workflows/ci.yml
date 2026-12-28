@@ -110,7 +110,7 @@ jobs:
           findings = []
           for res in data.get("Results", []):
               for v in res.get("Vulnerabilities", []) or []:
-                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
+                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} ({v.get('PkgPath', '')}) -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
           for line in findings[:25]:
               print(f"::error::{line}")
           if findings:
@@ -135,7 +135,7 @@ jobs:
           findings = []
           for res in data.get("Results", []):
               for v in res.get("Vulnerabilities", []) or []:
-                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
+                  findings.append(f"{res.get('Target')}: {v.get('PkgName')} {v.get('InstalledVersion')} ({v.get('PkgPath', '')}) -> fix {v.get('FixedVersion')} ({v.get('VulnerabilityID')} {v.get('Severity')})")
           for line in findings[:25]:
               print(f"::error::{line}")
           if findings:
