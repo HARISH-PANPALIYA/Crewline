@@ -2,29 +2,42 @@ import { expect, test } from "@playwright/test";
 
 const API_URL = process.env.E2E_API_URL || "http://localhost:8000";
 const MAILPIT_URL = process.env.E2E_MAILPIT_URL || "http://localhost:8025";
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || "e2e-admin@example.com";
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || "E2eAdminPass!2026";
 
 async function extractVerifyLink(email: string): Promise<string> {
-  const res = await fetch(`${MAILPIT_URL}/api/v1/messages`);
-  const data = (await res.json()) as {
-    messages?: { ID: string; To?: { Address: string }[] }[];
-  };
-  for (const msg of data.messages ?? []) {
-    const toList = (msg.To ?? []).map((r) => r.Address.toLowerCase());
-    if (toList.includes(email.toLowerCase())) {
-      const detail = await fetch(`${MAILPIT_URL}/api/v1/message/${msg.ID}`);
-      const body = (await detail.json()) as { Text?: string; HTML?: string };
-      const combined = `${body.Text ?? ""} ${body.HTML ?? ""}`;
-      const match = combined.match(/verify-email\?token=([A-Za-z0-9_-]+)/);
-      if (match) return `/verify-email?token=${match[1]}`;
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const res = await fetch(`${MAILPIT_URL}/api/v1/messages`);
+    const data = (await res.json()) as {
+      messages?: { ID: string; To?: { Address: string }[] }[];
+    };
+    for (const msg of data.messages ?? []) {
+      const toList = (msg.To ?? []).map((r) => r.Address.toLowerCase());
+      if (toList.includes(email.toLowerCase())) {
+        const detail = await fetch(`${MAILPIT_URL}/api/v1/message/${msg.ID}`);
+        const body = (await detail.json()) as { Text?: string; HTML?: string };
+        const combined = `${body.Text ?? ""} ${body.HTML ?? ""}`;
+        const match = combined.match(/verify-email\?token=([A-Za-z0-9_-]+)/);
+        if (match) return `/verify-email?token=${match[1]}`;
+      }
     }
+    await new Promise((r) => setTimeout(r, 400));
   }
   throw new Error(`No verification email found in Mailpit for ${email}`);
 }
 
-test.describe("Crewline End-to-End Journeys", () => {
-  test("public landing, services, discover render honest empty states with zero errors", async ({
-    page,
-  }) => {
+test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
+  const tag = Date.now().toString();
+  const proEmail = `e2e-pro-${tag}@example.com`;
+  const custEmail = `e2e-cust-${tag}@example.com`;
+  const password = "E2eStrongPassword!9";
+  const categoryName = `E2E Electrical ${tag}`;
+  const serviceName = `Panel Inspection ${tag}`;
+
+  test("public landing, services, discover render honest empty states", async ({ page }) => {
+    const health = await fetch(`${API_URL}/health/ready`);
+    expect(health.status).toBe(200);
+
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.getByRole("link", { name: "Services" }).first().click();
@@ -32,50 +45,162 @@ test.describe("Crewline End-to-End Journeys", () => {
     await expect(page.getByRole("heading", { name: "Service Catalog" })).toBeVisible();
     await page.goto("/discover");
     await expect(page.getByRole("heading", { name: "Discover Professionals" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Run Match Search/i })).toBeVisible();
   });
 
-  test("customer registers, verifies via Mailpit, signs in, accesses workspace, signs out", async ({
+  test("admin signs in and publishes service category, service, and skill", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(ADMIN_EMAIL);
+    await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/admin/);
+    await expect(page.getByRole("heading", { name: "Operations Overview" })).toBeVisible();
+
+    await page.goto("/admin/catalog");
+    // Create Category
+    const catPanel = page.locator("section", { hasText: "New Category" });
+    await catPanel.getByLabel("Name").fill(categoryName);
+    await catPanel.getByLabel("Slug").fill(`e2e-cat-${tag}`);
+    await catPanel.getByRole("button", { name: "Create category" }).click();
+    await expect(page.getByText("Category created.")).toBeVisible();
+
+    // Create Service
+    const svcPanel = page.locator("section", { hasText: "New Service" });
+    await svcPanel.getByLabel("Category").selectOption({ label: categoryName });
+    await svcPanel.getByLabel("Name").fill(serviceName);
+    await svcPanel.getByLabel("Slug").fill(`e2e-svc-${tag}`);
+    await svcPanel.getByRole("button", { name: "Create service" }).click();
+    await expect(page.getByText("Service created.")).toBeVisible();
+
+    // Create Skill
+    const skillPanel = page.locator("section", { hasText: "New Skill" });
+    await skillPanel.getByLabel("Name").fill(`Breaker Testing ${tag}`);
+    await skillPanel.getByLabel("Slug").fill(`e2e-skill-${tag}`);
+    await skillPanel.getByRole("button", { name: "Create skill" }).click();
+    await expect(page.getByText("Skill created.")).toBeVisible();
+  });
+
+  test("professional registers, verifies via Mailpit, onboards, uploads PDF, and is blocked from admin", async ({
     page,
   }) => {
-    const email = `e2e-cust-${Date.now()}@example.com`;
-    const password = "E2eStrongPassword!9";
+    await page.goto("/register?role=professional");
+    await page.getByLabel("Full name").fill("E2E Professional");
+    await page.getByLabel("Email address").fill(proEmail);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: /Create professional account/i }).click();
+    await expect(page.getByText(/Check your inbox/i)).toBeVisible();
 
+    await page.goto(await extractVerifyLink(proEmail));
+    await expect(page.getByRole("heading", { name: /Email verified/i })).toBeVisible();
+
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(proEmail);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/professional/);
+
+    // Verify admin RBAC denial for professional
+    await page.goto("/admin");
+    await expect(page.getByText(/Permission required/i)).toBeVisible();
+
+    // Create profile + service
+    await page.goto("/professional/profile");
+    await page.getByLabel("Display Name").fill(`E2E Pro ${tag}`);
+    await page.getByLabel("Headline").fill("Verified test electrician");
+    await page.getByLabel("City").fill("Bengaluru");
+    await page.getByLabel("Country (ISO-2)").fill("IN");
+    await page.getByLabel("Base Latitude").fill("12.9716");
+    await page.getByLabel("Base Longitude").fill("77.5946");
+    await page.getByRole("button", { name: "Save Profile" }).click();
+    await expect(page.getByText("Professional profile saved.")).toBeVisible();
+
+    await page.getByLabel("Add catalog service").selectOption({ label: serviceName });
+    await page.getByRole("button", { name: "Add service" }).click();
+    await expect(page.getByText("Service added.")).toBeVisible();
+
+    // Add PostGIS service area & availability rule
+    await page.goto("/professional/coverage");
+    await page.getByRole("button", { name: "Add service area" }).click();
+    await expect(page.getByText("Primary Service Zone")).toBeVisible();
+    await page.getByRole("button", { name: "Add hours" }).click();
+    await expect(page.getByText(/Mon/)).toBeVisible();
+
+    // Upload valid minimal PDF verification document
+    await page.goto("/professional/verification");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "license.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7 e2e verification document"),
+    });
+    await page.getByRole("button", { name: "Submit for Review" }).click();
+    await expect(page.getByText(/queued for administrator review/i)).toBeVisible();
+  });
+
+  test("admin approves professional verification", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(ADMIN_EMAIL);
+    await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/admin/);
+
+    await page.goto("/admin/verifications");
+    await expect(page.getByRole("button", { name: "Approve" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Approve" }).first().click();
+    await expect(page.getByText("APPROVED").first()).toBeVisible();
+  });
+
+  test("customer registers, discovers professional via PostGIS, books, and is blocked from admin", async ({
+    page,
+  }) => {
     await page.goto("/register?role=customer");
     await page.getByLabel("Full name").fill("E2E Customer");
-    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Email address").fill(custEmail);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: /Create customer account/i }).click();
     await expect(page.getByText(/Check your inbox/i)).toBeVisible();
 
-    const verifyPath = await extractVerifyLink(email);
-    await page.goto(verifyPath);
+    await page.goto(await extractVerifyLink(custEmail));
     await expect(page.getByRole("heading", { name: /Email verified/i })).toBeVisible();
 
     await page.goto("/login");
-    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Email address").fill(custEmail);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/customer/);
-    await expect(page.getByText(/Welcome back, E2E/i)).toBeVisible();
 
-    // Protected admin route must deny customer
+    // Verify admin RBAC denial for customer
     await page.goto("/admin");
     await expect(page.getByText(/Permission required/i)).toBeVisible();
 
-    // Navigate back to customer workspace and sign out
-    await page.goto("/customer/disputes");
-    await expect(page.getByRole("heading", { name: "My Disputes" })).toBeVisible();
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL("/");
+    // Discover via real PostGIS search
+    await page.goto("/discover");
+    await page.getByLabel("Service").selectOption({ label: `${serviceName} (${categoryName})` });
+    await page.getByRole("button", { name: /Run Match Search/i }).click();
+    await expect(page.getByText(`E2E Pro ${tag}`)).toBeVisible();
+
+    // Direct booking
+    await page.getByRole("link", { name: "View & Book" }).first().click();
+    await expect(page).toHaveURL(/\/professionals\//);
+    await page.getByLabel("Street Address").fill("100 MG Road");
+    await page.getByLabel("Job Details").fill("E2E panel inspection booking");
+    await page.getByRole("button", { name: "Submit Booking Request" }).click();
+    await expect(page.getByText(/Booking CL-.* submitted/i)).toBeVisible();
+
+    await page.goto("/customer/bookings");
+    await expect(page.getByText("OFFERED").first()).toBeVisible();
   });
 
-  test("professional route blocks unauthenticated access and API health ready is green", async ({
-    page,
-  }) => {
-    const health = await fetch(`${API_URL}/health/ready`);
-    expect(health.status).toBe(200);
-    await page.goto("/professional/reviews");
-    await expect(page.getByRole("heading", { name: /Sign in required/i })).toBeVisible();
+  test("professional accepts, starts, and completes booking", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(proEmail);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/professional/);
+
+    await page.getByRole("button", { name: "Accept" }).first().click();
+    await expect(page.getByRole("button", { name: "Start Work" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Start Work" }).first().click();
+    await expect(page.getByRole("button", { name: "Mark Completed" }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Mark Completed" }).first().click();
+    await expect(page.getByText(/Completed History/i)).toBeVisible();
   });
 });

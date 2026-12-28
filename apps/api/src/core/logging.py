@@ -1,5 +1,6 @@
 import logging
 import sys
+from collections.abc import MutableMapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -26,15 +27,17 @@ _SENSITIVE_KEYS = {
 
 
 def _scrub_sensitive_fields(
-    logger: Any, method_name: str, event_dict: dict[str, Any]
-) -> dict[str, Any]:
+    logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
     for key in list(event_dict.keys()):
         if key.lower() in _SENSITIVE_KEYS:
             event_dict[key] = "[REDACTED]"
     return event_dict
 
 
-def _inject_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+def _inject_request_id(
+    logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
     req_id = request_id_var.get()
     if req_id and req_id != "-":
         event_dict["request_id"] = req_id

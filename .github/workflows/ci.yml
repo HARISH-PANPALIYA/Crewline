@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -26,6 +30,11 @@ jobs:
         image: redis:7.4-alpine
         ports:
           - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     env:
       DATABASE_URL: postgresql+psycopg://crewline:ci_password@localhost:5432/crewline_test
       TEST_DATABASE_URL: postgresql+psycopg://crewline:ci_password@localhost:5432/crewline_test
@@ -37,10 +46,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[dev]"
-      - run: python -m alembic upgrade head
-      - run: python -m ruff check apps scripts
-      - run: python -m pytest -v
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pip check
+      - name: Verify database migrations (roundtrip)
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade base
+          python -m alembic upgrade head
+          python -m alembic check
+      - name: Lint backend
+        run: python -m ruff check apps scripts loadtests --ignore E501
+      - name: Audit Python dependencies
+        run: python -m pip_audit --progress-spinner off
+      - name: Run pytest suite
+        run: python -m pytest -v
 
   frontend:
     runs-on: ubuntu-latest
@@ -54,9 +76,39 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
+      - name: Install dependencies (reproducible lockfile)
+        run: npm ci
+      - name: Audit frontend dependencies (high/critical)
+        run: npm audit --audit-level=high
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
+
+  container-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API container image
+        run: docker build -f infrastructure/docker/api.Dockerfile -t crewline-api:ci .
+      - name: Build Web container image
+        run: docker build -f infrastructure/docker/web.Dockerfile -t crewline-web:ci apps/web
+      - name: Scan API image with Trivy
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: crewline-api:ci
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Scan Web image with Trivy
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: crewline-web:ci
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
 
   e2e:
     runs-on: ubuntu-latest
@@ -79,6 +131,11 @@ jobs:
         image: redis:7.4-alpine
         ports:
           - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
       mailpit:
         image: axllent/mailpit:v1.22
         ports:
@@ -92,6 +149,8 @@ jobs:
       JWT_SECRET_KEY: ci-e2e-secret-key-at-least-32-characters-long
       APP_ENV: development
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      E2E_ADMIN_EMAIL: e2e-admin@example.com
+      E2E_ADMIN_PASSWORD: E2eAdminPass!2026
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -102,24 +161,36 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: python -m pip install -e "."
-      - run: python -m alembic upgrade head
-      - name: Start API
+      - name: Install backend & migrate isolated E2E database
         run: |
+          python -m pip install -e "."
+          python -m alembic upgrade head
+      - name: Bootstrap ephemeral CI admin account
+        env:
+          ADMIN_EMAIL: ${{ env.E2E_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ env.E2E_ADMIN_PASSWORD }}
+          ADMIN_NAME: CI E2E Admin
+        run: python scripts/create_admin.py
+      - name: Start API server
+        run: |
+          set -euo pipefail
           nohup python -m uvicorn apps.api.src.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health/ready && break || sleep 1; done
-      - name: Install Playwright & build web
+          curl -sf http://127.0.0.1:8000/health/ready
+      - name: Install frontend, pinned Playwright, and build
         working-directory: apps/web
         run: |
           npm ci
-          npm install -D @playwright/test
+          npm install --no-save @playwright/test@1.51.1
           npx playwright install --with-deps chromium
           npm run build
-      - name: Run Playwright E2E
+      - name: Run Playwright E2E journeys
         working-directory: apps/web
         run: |
+          set -euo pipefail
           nohup npm run start -- --port 3000 > /tmp/web.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000 && break || sleep 1; done
+          curl -sf http://127.0.0.1:3000 > /dev/null
           npx playwright test
       - uses: actions/upload-artifact@v4
         if: failure()

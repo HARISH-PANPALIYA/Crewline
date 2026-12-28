@@ -33,8 +33,17 @@
 
 ---
 
-## 3. Residual Risks & External Items
+## 3. Frontend Dependency Audit (`npm audit`) & Container Scanning
+
+- **Before:** `3` vulnerabilities (`1` moderate, `2` high): `zod <4.6.6` (`GHSA-mrhx-c7xc-m3w5`) and `postcss <=8.5.22` bundled transitively by `next 15.5.31`.
+- **Action Taken (no suppressions used):** Upgraded to **`next@16.5.3`** and **`zod@4.6.7`** in `apps/web/package.json` and `package-lock.json`.
+- **After:**
+  - `npm audit` → **`found 0 vulnerabilities`**.
+  - `npm run typecheck` + `npm run build` (Turbopack) → **PASSED** (`30/30` routes + dynamic `/professionals/[id]`).
+- **Container Scanning (CI):** Added **`container-security`** job to [.github/workflows/ci.yml](../../.github/workflows/ci.yml) using `aquasecurity/trivy-action@0.30.0` (fails on fixable `HIGH`/`CRITICAL` CVEs) plus `pip_audit` and `npm audit --audit-level=high` gates.
+
+## 4. Residual Risks & External Items
 - **No production WAF/CDN yet:** Required at edge before public launch.
-- **No live `npm audit` / container CVE scan yet:** Run Trivy/Snyk and `npm audit` in CI before production container releases.
+- **Trivy image scan not yet executed remotely:** Configured in `.github/workflows/ci.yml`; runs once pushed to a GitHub remote.
 - **Cookie `Secure` flag:** Intentionally `false` for local HTTP development; strictly enforced `true` when `APP_ENV=production`.
 - **Single-node local storage:** Must switch to private S3/R2/MinIO (`STORAGE_BACKEND=s3`) before multi-instance production deployment.

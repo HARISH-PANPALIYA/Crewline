@@ -17,5 +17,7 @@ This list documents every remaining gap honestly. **Do not claim full production
 
 ## 3. Dependency / Tooling Notes
 - **Local editable package `crewline-api`:** Skipped by `pip-audit` because it is not hosted on PyPI (expected).
+- **Zero known advisories in both ecosystems:** `pip-audit` (`0` vulnerabilities) and `npm audit` (`0` vulnerabilities after upgrading to `next@16.5.3` and `zod@4.6.7`).
+- **Remote Trivy container scan pending GitHub push:** Configured in `.github/workflows/ci.yml` (`container-security` job).
 - **Frontend ESLint config:** `apps/web/package.json` defines `"lint": "next lint"`, while ESLint config packages were kept minimal to save disk/RAM; TypeScript strict checking (`npm run typecheck`) and production compilation (`npm run build`) are enforced.
 - **Line-length style (`E501`):** Ruff is verified clean with `--ignore E501`; full auto-formatting is optional.
