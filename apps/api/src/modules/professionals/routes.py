@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -499,11 +500,12 @@ def download_document(
         actor_role=user.primary_role,
     )
     db.commit()
+    safe_dl_name = re.sub(r'[^A-Za-z0-9._-]+', "_", doc.original_filename)[:120] or "document"
     return Response(
         content=data,
         media_type=doc.mime_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{doc.original_filename}"',
+            "Content-Disposition": f'attachment; filename="{safe_dl_name}"',
             "X-Content-Type-Options": "nosniff",
         },
     )

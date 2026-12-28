@@ -164,6 +164,11 @@ def refresh(
     if not raw_refresh:
         raise UnauthorizedError("No refresh session cookie found.", code="missing_refresh_cookie")
 
+    # Defense-in-depth: validate Origin header if sent by browser
+    origin = request.headers.get("Origin")
+    if origin and origin not in settings.cors_origins:
+        raise ForbiddenError("Cross-origin refresh request blocked.", code="invalid_origin")
+
     # Enforce double-submit CSRF protection when CSRF cookie is present.
     csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
     csrf_header = request.headers.get("X-CSRF-Token")

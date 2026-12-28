@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from apps.api.src.core.errors import NotFoundError
+from apps.api.src.core.errors import ConflictError, NotFoundError
 from apps.api.src.core.pagination import PageResponse
 from apps.api.src.infrastructure.db import get_db
 from apps.api.src.infrastructure.redis_client import get_redis
@@ -172,6 +172,8 @@ def set_user_status(
     user = db.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
     if user is None:
         raise NotFoundError("User not found.")
+    if payload.status == "SUSPENDED" and user.id == admin.id:
+        raise ConflictError("Administrators cannot suspend their own account.")
     before_status = user.status
     user.status = payload.status
     if payload.status == "SUSPENDED":

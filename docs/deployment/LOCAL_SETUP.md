@@ -3,7 +3,7 @@
 Optimized for **8 GB RAM** using the hybrid workflow: `db` (PostGIS 17), `redis`, and `mailpit` run in Docker; API and Web run natively.
 
 ## 1. Prerequisites
-- Python 3.12 (`py -3.12`)
+- Python 3.12 (`py -3.12`; verified with `fastapi 0.169.1`, `starlette 1.11.2`, `pytest 9.2.0`)
 - Node.js 22+ (verified on `v24.12.0` / `npm 11.6.2`)
 - Docker Desktop running
 - Git (`2.52+`)
@@ -69,8 +69,11 @@ Verified **31/31 routes** built cleanly with zero TypeScript errors and HTTP `20
 
 ## 9. Running Tests
 ```powershell
-# Backend unit + integration + API + worker tests (uses isolated crewline_test DB + temp upload dir)
+# Backend unit + integration + API + worker + security tests (isolated crewline_test DB + temp upload dir)
 D:\Crewline\.venv\Scripts\python.exe -m pytest -v
+
+# Dependency vulnerability scan (0 known vulnerabilities after FastAPI/Starlette/pytest upgrades)
+D:\Crewline\.venv\Scripts\python.exe -m pip_audit
 
 # Live API + Mailpit smoke check (requires API running on :8000)
 D:\Crewline\.venv\Scripts\python.exe scripts/test_live_api.py

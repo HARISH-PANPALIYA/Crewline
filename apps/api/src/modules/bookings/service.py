@@ -37,6 +37,7 @@ from apps.api.src.modules.notifications.service import (
 )
 from apps.api.src.modules.professionals.models import ProfessionalProfile, ProfessionalService
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
@@ -466,7 +467,24 @@ def create_booking(
         status_code=201,
         response_body=result,
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if idempotency_key:
+            replay = check_idempotency(
+                db,
+                user_id=customer.id,
+                endpoint="POST:/api/v1/bookings",
+                key=idempotency_key,
+                payload=raw_payload,
+            )
+            if replay is not None:
+                return replay
+        raise ConflictError(
+            "Concurrent conflicting booking operation. Please retry.",
+            code="booking_conflict",
+        ) from exc
     return result
 
 

@@ -75,7 +75,7 @@ class LocalPrivateStorageBackend(StorageBackend):
 
     def _resolve_safe(self, storage_key: str) -> Path:
         candidate = (self._root / storage_key).resolve()
-        if not str(candidate).startswith(str(self._root)):
+        if not candidate.is_relative_to(self._root):
             raise ValidationAppError("Invalid storage key.")
         return candidate
 
