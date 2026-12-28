@@ -1,5 +1,6 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
+RUN apk upgrade --no-cache
 COPY package.json package-lock.json* ./
 RUN npm ci
 
@@ -14,7 +15,9 @@ RUN npm run build
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-RUN addgroup -S nextjs && adduser -S nextjs -G nextjs
+RUN apk upgrade --no-cache \
+    && addgroup -S nextjs \
+    && adduser -S nextjs -G nextjs
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 USER nextjs

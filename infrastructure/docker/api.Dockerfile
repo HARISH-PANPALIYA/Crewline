@@ -6,13 +6,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml ./
-COPY apps ./apps
-COPY database ./database
-COPY alembic.ini ./
-COPY scripts ./scripts
+# Patch base OS packages to eliminate fixable HIGH/CRITICAL CVEs.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --upgrade pip && pip install . \
+COPY pyproject.toml ./
+COPY apps/__init__.py ./apps/__init__.py
+COPY apps/api/ ./apps/api/
+COPY apps/worker/ ./apps/worker/
+COPY database/ ./database/
+COPY alembic.ini ./
+COPY scripts/ ./scripts/
+
+RUN pip install --upgrade pip setuptools wheel \
+    && pip install . \
     && useradd -m -u 10001 crewline \
     && mkdir -p /app/uploads/private \
     && chown -R crewline:crewline /app
