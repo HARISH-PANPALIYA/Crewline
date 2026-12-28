@@ -122,7 +122,7 @@ test.describe.serial("Crewline Full Marketplace E2E Journeys", () => {
     await page.getByRole("button", { name: "Add service area" }).click();
     await expect(page.getByText("Primary Service Zone")).toBeVisible();
     await page.getByRole("button", { name: "Add hours" }).click();
-    await expect(page.getByText(/Mon/)).toBeVisible();
+    await expect(page.locator("strong", { hasText: "Mon" })).toBeVisible();
 
     // Upload valid minimal PDF verification document
     await page.goto("/professional/verification");

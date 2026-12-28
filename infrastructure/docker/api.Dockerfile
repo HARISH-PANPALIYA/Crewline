@@ -19,8 +19,12 @@ COPY database/ ./database/
 COPY alembic.ini ./
 COPY scripts/ ./scripts/
 
-RUN pip install --upgrade pip setuptools wheel \
+# Upgrade packaging tools past CVE-2025-47273 (setuptools >= 78.1.1), install Crewline,
+# then remove unused runtime build metadata/bundled wheels.
+RUN pip install --upgrade pip "setuptools>=78.1.1" wheel \
     && pip install . \
+    && pip uninstall -y setuptools wheel \
+    && rm -rf /usr/local/lib/python3.12/ensurepip/_bundled/setuptools-*.whl \
     && useradd -m -u 10001 crewline \
     && mkdir -p /app/uploads/private \
     && chown -R crewline:crewline /app
