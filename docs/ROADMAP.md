@@ -1,0 +1,15 @@
+# Crewline — Phased Implementation Roadmap
+
+| Phase | Scope | Key Exit Criteria | Status |
+| :- | :--- | :--- | :--- |
+| **Phase 0** | Environment inspection, Python 3.12 `.venv`, environment report, PRD, architecture, ADRs, DB design, roadmap | Verified `.venv`, `docs/ENVIRONMENT_REPORT.md`, stakeholder review of open decisions | **Complete** |
+| **Phase 1** | Repo skeleton, `pyproject.toml`, Docker Compose (`db` PostGIS 17, `redis`, `mailpit` + optional profiles), `.env.example`, FastAPI core/health endpoints, Alembic baseline, minimal Next.js shell | `db` + `redis` + `mailpit` healthy; Alembic `upgrade head` passes; `/health/live` & `/health/ready` green; Next.js builds cleanly on Node 24 | **Complete** |
+| **Phase 2** | Identity & Auth (`users`, `roles`, `user_sessions`, `refresh_tokens`, `email_verifications`, `password_reset_tokens`, `audit_logs`, `outbox_events`), Argon2id, JWT + HttpOnly refresh cookie rotation + CSRF, RBAC | Unit + DB + API + `scripts/test_live_api.py` pass; email captured in Mailpit | **Complete** |
+| **Phase 3** | Catalog (`service_categories`, `services`, `skills`), Professional profiles, service areas, availability, private document upload & Admin verification queue | API & permission tests pass; file upload validation rejects spoofed types/oversized files | **Complete** |
+| **Phase 4** | Geospatial discovery & matching engine (PostGIS `GEOGRAPHY`, `GIST` indexes, hard filtering, configurable normalized weights, deterministic tie-breakers) | Matching unit/spatial/edge-case tests pass | **Complete** |
+| **Phase 5** | Booking lifecycle state machine (`REQUESTED` → `COMPLETED` + alt outcomes), `SELECT ... FOR UPDATE`, `booking_status_history`, idempotency keys, concurrency tests | Concurrent double-accept race test passes with single winner | **Complete** |
+| **Phase 6** | Celery worker + Redis broker + transactional outbox relay + in-app notifications + Mailpit email delivery + retry/backoff | Outbox schema, relay task (`SKIP LOCKED`), stale offer expiration task implemented | **Complete** |
+| **Phase 7** | Reviews & ratings, disputes & moderation, payments/billing module (adapter boundary only — provider credentials pending) | Reviews restricted to completed bookings; disputes auditable; payment boundary returns honest 503 | **Complete (live payments gated on credentials)** |
+| **Phase 8** | Frontend design system + Public landing + Auth + distinct Customer, Professional, and Admin experiences wired to real APIs (honest empty states) | Responsive, accessible, zero mock data, 26/26 Next.js routes build cleanly | **Complete** |
+| **Phase 9** | Full test & security sweep: unit, DB integration, API, live Mailpit smoke test, latency benchmark, Ruff | Recorded under `docs/testing/TEST_EXECUTION.md` & `PERFORMANCE_RESULTS.md` | **Complete (Playwright/Locust deferred for RAM)** |
+| **Phase 10** | Production hardening: Dockerfiles, Caddyfile, Prometheus config, CI workflow, backup/recovery & deployment docs | All configs & docs delivered under `infrastructure/`, `.github/workflows/`, `docs/` | **Complete (prod infra/TLS external)** |

@@ -1,0 +1,212 @@
+# Crewline — Resource-Conscious Docker Compose (optimized for 8 GB RAM)
+# Default core profile starts only db (PostGIS), redis, and mailpit.
+# Run api, worker, and web natively via .venv / npm during daily coding.
+# Optional profiles: storage | scheduler | observability | full
+
+services:
+  db:
+    image: postgis/postgis:17-3.5-alpine
+    container_name: crewline-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crewline}
+      POSTGRES_USER: ${POSTGRES_USER:-crewline}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crewline_dev_pw_2026}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - crewline_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=50
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crewline} -d ${POSTGRES_DB:-crewline}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+    networks:
+      - crewline-net
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: crewline-redis
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - crewline_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 96m
+    networks:
+      - crewline-net
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    container_name: crewline-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 64m
+    networks:
+      - crewline-net
+
+  minio:
+    image: minio/minio:latest
+    container_name: crewline-minio
+    profiles: ["storage"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-crewline_minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-crewline_minio_dev_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - crewline_miniodata:/data
+    mem_limit: 256m
+    networks:
+      - crewline-net
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: crewline-api
+    profiles: ["full"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-crewline}:${POSTGRES_PASSWORD:-crewline_dev_pw_2026}@db:5432/${POSTGRES_DB:-crewline}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 384m
+    networks:
+      - crewline-net
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: crewline-worker
+    profiles: ["full"]
+    restart: unless-stopped
+    command: ["celery", "-A", "apps.worker.src.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-crewline}:${POSTGRES_PASSWORD:-crewline_dev_pw_2026}@db:5432/${POSTGRES_DB:-crewline}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    networks:
+      - crewline-net
+
+  beat:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    container_name: crewline-beat
+    profiles: ["scheduler"]
+    restart: unless-stopped
+    command: ["celery", "-A", "apps.worker.src.celery_app:celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 128m
+    networks:
+      - crewline-net
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: ../../infrastructure/docker/web.Dockerfile
+    container_name: crewline-web
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    mem_limit: 384m
+    networks:
+      - crewline-net
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: crewline-prometheus
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    mem_limit: 192m
+    networks:
+      - crewline-net
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: crewline-grafana
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    volumes:
+      - crewline_grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+    networks:
+      - crewline-net
+
+volumes:
+  crewline_pgdata:
+  crewline_redisdata:
+  crewline_miniodata:
+  crewline_grafanadata:
+
+networks:
+  crewline-net:
+    driver: bridge
